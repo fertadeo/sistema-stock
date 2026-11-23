@@ -50,6 +50,7 @@ export default function ArmarHojaRutaModal({
   onRutaGenerada,
 }: Props) {
   const [filtroRep, setFiltroRep] = useState('todos');
+  const [busqueda, setBusqueda] = useState('');
   const [seleccionados, setSeleccionados] = useState<Set<number>>(new Set());
   const [ordenRutaIds, setOrdenRutaIds] = useState<number[] | null>(null);
   const [exportando, setExportando] = useState(false);
@@ -67,7 +68,7 @@ export default function ArmarHojaRutaModal({
     [clientes]
   );
 
-  const clientesFiltrados = useMemo(() => {
+  const clientesPorRepartidor = useMemo(() => {
     if (filtroRep === 'todos') return clientesListables;
     if (filtroRep === SIN_REPARTIDOR) {
       return clientesListables.filter((c) => !(c.repartidor || '').trim());
@@ -75,11 +76,30 @@ export default function ArmarHojaRutaModal({
     return clientesListables.filter((c) => nombresCoinciden(c.repartidor, filtroRep));
   }, [clientesListables, filtroRep]);
 
+  const textoBusqueda = busqueda.trim().toLowerCase();
+
+  const clientesFiltrados = useMemo(() => {
+    if (!textoBusqueda) return clientesPorRepartidor;
+    return clientesPorRepartidor.filter((c) => {
+      const nombre = (c.nombre || '').toLowerCase();
+      const direccion = (c.direccion || '').toLowerCase();
+      const telefono = (c.telefono || '').toLowerCase();
+      const id = String(c.id);
+      return (
+        nombre.includes(textoBusqueda) ||
+        direccion.includes(textoBusqueda) ||
+        telefono.includes(textoBusqueda) ||
+        id.includes(textoBusqueda)
+      );
+    });
+  }, [clientesPorRepartidor, textoBusqueda]);
+
   useEffect(() => {
     if (!open) return;
     setError('');
     setExito('');
     setOrdenRutaIds(null);
+    setBusqueda('');
     const inicial =
       repartidorInicial && repartidorInicial !== 'todos'
         ? repartidorInicial
@@ -87,10 +107,10 @@ export default function ArmarHojaRutaModal({
     setFiltroRep(inicial);
   }, [open, repartidorInicial]);
 
-  // Solo al abrir o cambiar repartidor — no al refrescar la lista de clientes
+  // Solo al abrir o cambiar repartidor — no al refrescar la lista ni al buscar
   useEffect(() => {
     if (!open) return;
-    setSeleccionados(new Set(clientesFiltrados.map((c) => c.id)));
+    setSeleccionados(new Set(clientesPorRepartidor.map((c) => c.id)));
     setOrdenRutaIds(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, filtroRep]);
@@ -121,8 +141,8 @@ export default function ArmarHojaRutaModal({
   }, [clientesFiltrados, ordenRutaIds, ordenIndex]);
 
   const seleccionadosLista = useMemo(
-    () => listaOrdenada.filter((c) => seleccionados.has(c.id)),
-    [listaOrdenada, seleccionados]
+    () => clientesPorRepartidor.filter((c) => seleccionados.has(c.id)),
+    [clientesPorRepartidor, seleccionados]
   );
 
   const opcionesRep = useMemo(() => {
@@ -146,12 +166,28 @@ export default function ArmarHojaRutaModal({
   };
 
   const seleccionarTodos = () => {
-    setSeleccionados(new Set(clientesFiltrados.map((c) => c.id)));
+    // Con búsqueda activa: suma los visibles; sin búsqueda: todos del repartidor
+    setSeleccionados((prev) => {
+      if (!textoBusqueda) {
+        return new Set(clientesPorRepartidor.map((c) => c.id));
+      }
+      const next = new Set(prev);
+      for (const c of clientesFiltrados) next.add(c.id);
+      return next;
+    });
     setOrdenRutaIds(null);
   };
 
   const deseleccionarTodos = () => {
-    setSeleccionados(new Set());
+    if (!textoBusqueda) {
+      setSeleccionados(new Set());
+    } else {
+      setSeleccionados((prev) => {
+        const next = new Set(prev);
+        for (const c of clientesFiltrados) next.delete(c.id);
+        return next;
+      });
+    }
     setOrdenRutaIds(null);
   };
 
@@ -188,7 +224,7 @@ export default function ArmarHojaRutaModal({
   };
 
   const armarRuta = (): ClienteRuta[] => {
-    const sel = clientesFiltrados.filter((c) => seleccionados.has(c.id));
+    const sel = clientesPorRepartidor.filter((c) => seleccionados.has(c.id));
     if (sel.length === 0) {
       setError('Seleccioná al menos un cliente');
       return [];
@@ -242,7 +278,7 @@ export default function ArmarHojaRutaModal({
     setExportando(true);
     setError('');
     try {
-      const sel = clientesFiltrados.filter((c) => seleccionados.has(c.id));
+      const sel = clientesPorRepartidor.filter((c) => seleccionados.has(c.id));
       const ordenValido =
         ordenRutaIds &&
         ordenRutaIds.length === sel.length &&
@@ -370,9 +406,25 @@ export default function ArmarHojaRutaModal({
             </select>
           </div>
 
+          <div>
+            <label htmlFor="hoja-ruta-buscar" className="mb-1 block text-sm font-medium text-gray-700">
+              Buscar cliente
+            </label>
+            <input
+              id="hoja-ruta-buscar"
+              type="search"
+              value={busqueda}
+              onChange={(e) => setBusqueda(e.target.value)}
+              placeholder="Nombre, dirección o teléfono…"
+              className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm"
+              autoComplete="off"
+            />
+          </div>
+
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-sm font-medium text-gray-700">
-              {seleccionadosLista.length}/{clientesFiltrados.length} seleccionados
+              {seleccionadosLista.length}/{clientesPorRepartidor.length} seleccionados
+              {textoBusqueda ? ` · ${clientesFiltrados.length} visibles` : ''}
               {ordenRutaIds ? ` · ${ordenRutaIds.length} en ruta` : ''}
             </p>
             <div className="flex gap-2">
@@ -396,7 +448,9 @@ export default function ArmarHojaRutaModal({
           <ul className="max-h-64 space-y-0 overflow-y-auto rounded-lg border border-gray-200">
             {listaOrdenada.length === 0 ? (
               <li className="px-3 py-6 text-center text-sm text-gray-500">
-                No hay clientes con coordenadas para este filtro.
+                {textoBusqueda
+                  ? 'Ningún cliente coincide con la búsqueda.'
+                  : 'No hay clientes con coordenadas para este filtro.'}
               </li>
             ) : (
               listaOrdenada.map((c) => {
