@@ -1,17 +1,22 @@
 'use client';
 
 import React, { createContext, useContext, ReactNode } from 'react';
-import { useJsApiLoader } from '@react-google-maps/api';
 
-const libraries: ('places' | 'geometry')[] = ['places', 'geometry'];
-
-const GOOGLE_MAPS_API_KEY = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY?.trim() || '';
+/**
+ * Google Maps DESHABILITADO por costos.
+ * No se carga el script de maps.googleapis.com (ni Places / Directions / Geocoding JS).
+ */
+export const GOOGLE_MAPS_JS_DISABLED = true;
 
 interface GoogleMapsContextValue {
   isLoaded: boolean;
+  disabled: boolean;
 }
 
-const GoogleMapsContext = createContext<GoogleMapsContextValue>({ isLoaded: false });
+const GoogleMapsContext = createContext<GoogleMapsContextValue>({
+  isLoaded: false,
+  disabled: GOOGLE_MAPS_JS_DISABLED,
+});
 
 export const RIO_CUARTO_BOUNDS = {
   north: -33.0,
@@ -31,73 +36,24 @@ export function isInRioCuartoBounds(lat: number, lng: number): boolean {
 
 export const EMPRESA_COORDENADAS = { lat: -33.141709, lng: -64.3634274 };
 
-function GoogleMapsSetupMessage() {
+export function GoogleMapsDisabledBanner() {
   return (
-    <div className="flex flex-col gap-3 justify-center items-center p-6 h-full max-w-lg mx-auto text-sm text-gray-700">
-      <p className="text-base font-semibold text-gray-900">Google Maps no está configurado</p>
-      <p>
-        El mapa muestra &quot;For development purposes only&quot; cuando falta la API key,
-        no hay facturación activa o las APIs no están habilitadas en Google Cloud.
+    <div className="flex h-full min-h-[240px] flex-col items-center justify-center gap-2 bg-red-50 p-6 text-center text-sm text-gray-700">
+      <p className="text-base font-semibold text-red-700">Google Maps deshabilitado</p>
+      <p className="max-w-md">
+        Se cortaron Directions, Geocoding, Places y la carga del mapa para frenar cargos
+        en Google Cloud. La hoja de ruta / Excel siguen disponibles sin llamar a Google.
       </p>
-      <ol className="list-decimal pl-5 space-y-1 text-left w-full">
-        <li>Crear proyecto en Google Cloud Console y vincular facturación.</li>
-        <li>Habilitar: Maps JavaScript API, Places API (New), Geocoding API y Directions API.</li>
-        <li>Crear API key para el frontend (restricción por referrer HTTP).</li>
-        <li>
-          Agregar en <code className="px-1 bg-gray-100 rounded">.env.local</code>:
-          <br />
-          <code className="block mt-1 px-2 py-1 text-xs bg-gray-100 rounded break-all">
-            NEXT_PUBLIC_GOOGLE_MAPS_API_KEY=tu_clave_aqui
-          </code>
-        </li>
-        <li>Reiniciar el servidor de Next.js (<code className="px-1 bg-gray-100 rounded">npm run dev</code>).</li>
-      </ol>
-      <a
-        href="https://console.cloud.google.com/google/maps-apis/start"
-        target="_blank"
-        rel="noopener noreferrer"
-        className="px-4 py-2 text-white bg-blue-600 rounded hover:bg-blue-700"
-      >
-        Abrir Google Maps Platform
-      </a>
     </div>
   );
 }
 
+/** No carga el script de Google; deja renderizar el resto de la página. */
 export function GoogleMapsProvider({ children }: { children: ReactNode }) {
-  const { isLoaded, loadError } = useJsApiLoader({
-    googleMapsApiKey: GOOGLE_MAPS_API_KEY,
-    libraries,
-    language: 'es',
-    region: 'AR',
-  });
-
-  if (!GOOGLE_MAPS_API_KEY) {
-    return <GoogleMapsSetupMessage />;
-  }
-
-  if (loadError) {
-    return (
-      <div className="flex flex-col gap-2 justify-center items-center p-6 h-full text-red-600">
-        <p className="font-semibold">Error al cargar Google Maps</p>
-        <p className="text-sm text-gray-600 text-center max-w-md">
-          Verifique que la API key sea válida, que Maps JavaScript API esté habilitada
-          y que el dominio actual esté permitido en las restricciones de la clave.
-        </p>
-      </div>
-    );
-  }
-
-  if (!isLoaded) {
-    return (
-      <div className="flex items-center justify-center h-full text-gray-500">
-        Cargando mapa...
-      </div>
-    );
-  }
-
   return (
-    <GoogleMapsContext.Provider value={{ isLoaded }}>
+    <GoogleMapsContext.Provider
+      value={{ isLoaded: false, disabled: GOOGLE_MAPS_JS_DISABLED }}
+    >
       {children}
     </GoogleMapsContext.Provider>
   );
@@ -108,19 +64,8 @@ export function useGoogleMaps() {
 }
 
 export function useGoogleMapsLoader() {
-  const loader = useJsApiLoader({
-    googleMapsApiKey: GOOGLE_MAPS_API_KEY,
-    libraries,
-    language: 'es',
-    region: 'AR',
-  });
-
-  if (!GOOGLE_MAPS_API_KEY) {
-    return {
-      isLoaded: false,
-      loadError: new Error('NEXT_PUBLIC_GOOGLE_MAPS_API_KEY no configurada'),
-    };
-  }
-
-  return loader;
+  return {
+    isLoaded: false as boolean,
+    loadError: new Error('Google Maps deshabilitado por costos'),
+  };
 }

@@ -3,7 +3,12 @@
 import React, { useState, useCallback, useEffect, useMemo } from 'react';
 import { GoogleMap, Marker, Polyline, InfoWindow, Circle, Polygon } from '@react-google-maps/api';
 import { authFetch } from '@/lib/api/fetchWithAuth';
-import { EMPRESA_COORDENADAS, RIO_CUARTO_BOUNDS } from './GoogleMapsProvider';
+import {
+  EMPRESA_COORDENADAS,
+  GOOGLE_MAPS_JS_DISABLED,
+  GoogleMapsDisabledBanner,
+  RIO_CUARTO_BOUNDS,
+} from './GoogleMapsProvider';
 import { getMarkerIcon, MARKER_ICONS, MarkerIconConfig, RepartidorPaletteItem } from '@/lib/map/repartidorMarkers';
 import { tieneCoordenadasValidas } from '@/lib/map/clienteCoords';
 import { openInGoogleMaps } from '@/lib/map/openGoogleMaps';
@@ -436,16 +441,8 @@ const MapComponent: React.FC<MapComponentProps> = ({
   }, [selectedCliente?.id]);
 
   const obtenerDireccion = async (lat: number, lon: number) => {
-    try {
-      const response = await authFetch(
-        `${process.env.NEXT_PUBLIC_API_URL}/api/geocode/reverse?lat=${lat}&lon=${lon}`
-      );
-      if (!response.ok) throw new Error('Error en reverse geocoding');
-      const data = await response.json();
-      return data.formatted_address || data.display_name;
-    } catch {
-      return 'No se pudo obtener la dirección';
-    }
+    // Reverse geocode Google deshabilitado (costos)
+    return `${lat.toFixed(5)}, ${lon.toFixed(5)}`;
   };
 
   const moverPinADireccionGoogle = (
@@ -730,6 +727,14 @@ const MapComponent: React.FC<MapComponentProps> = ({
     }
     return puntos;
   };
+
+  if (GOOGLE_MAPS_JS_DISABLED) {
+    return (
+      <div className="relative h-full w-full overflow-hidden rounded-lg border border-red-200">
+        <GoogleMapsDisabledBanner />
+      </div>
+    );
+  }
 
   return (
     <div className="relative w-full h-full">

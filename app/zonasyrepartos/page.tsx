@@ -26,6 +26,7 @@ import {
   PuntoMapa,
   clientesDentroDeZona,
   contarClientesEnZona,
+  distanciaMetros,
 } from '@/lib/map/zonaRadio';
 import NuevoClienteModal from '@/components/nuevoClienteModal';
 import ZonasLista from '@/components/ZonasLista';
@@ -1066,69 +1067,39 @@ const PageZonasyRepartos = () => {
     return coordenadas;
   };
 
-  // Función para obtener la ruta detallada entre dos puntos usando Google Directions API
-  const obtenerRutaDetallada = async (origen: [number, number], destino: [number, number]) => {
-    try {
-      const response = await authFetch(`${process.env.NEXT_PUBLIC_API_URL}/api/rutas/directions`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          origen: { lat: origen[0], lng: origen[1] },
-          destino: { lat: destino[0], lng: destino[1] },
-        }),
-      });
-
-      if (!response.ok) {
-        console.error('Error en directions API:', response.status);
-        return null;
-      }
-
-      const data = await response.json();
-      return {
-        coordenadas: data.coordenadas as [number, number][],
-        distancia: data.distancia,
-        duracion: data.duracion,
-      };
-    } catch (error) {
-      console.error('Error al obtener la ruta detallada:', error);
-      return null;
-    }
-  };
-
-  // Función para obtener la ruta completa optimizada
+  /**
+   * Ruta local en línea recta (sin Google Directions).
+   * Antes se llamaba a Directions una vez por cliente y generaba cargos enormes.
+   */
   const obtenerRutaCompleta = async (lista: ClienteConCoords[]) => {
     if (lista.length === 0) return { coordenadas: [], distancia: 0, tiempo: 0 };
 
-    let coordenadasCompletas: [number, number][] = [];
+    const coordenadasCompletas: [number, number][] = [EMPRESA_COORDENADAS];
     let distanciaTotal = 0;
-    let tiempoTotal = 0;
     let puntoActual = EMPRESA_COORDENADAS;
 
     for (const cliente of lista) {
-      const ruta = await obtenerRutaDetallada(
-        puntoActual,
-        [cliente.latitud, cliente.longitud]
+      const destino: [number, number] = [cliente.latitud, cliente.longitud];
+      distanciaTotal += distanciaMetros(
+        puntoActual[0],
+        puntoActual[1],
+        destino[0],
+        destino[1]
       );
-
-      if (ruta) {
-        coordenadasCompletas = [...coordenadasCompletas, ...ruta.coordenadas];
-        distanciaTotal += ruta.distancia;
-        tiempoTotal += ruta.duracion;
-        puntoActual = [cliente.latitud, cliente.longitud];
-      }
+      coordenadasCompletas.push(destino);
+      puntoActual = destino;
     }
 
-    // Agregar ruta de vuelta a la empresa
-    const rutaFinal = await obtenerRutaDetallada(
-      puntoActual,
-      EMPRESA_COORDENADAS
+    distanciaTotal += distanciaMetros(
+      puntoActual[0],
+      puntoActual[1],
+      EMPRESA_COORDENADAS[0],
+      EMPRESA_COORDENADAS[1]
     );
+    coordenadasCompletas.push(EMPRESA_COORDENADAS);
 
-    if (rutaFinal) {
-      coordenadasCompletas = [...coordenadasCompletas, ...rutaFinal.coordenadas];
-      distanciaTotal += rutaFinal.distancia;
-      tiempoTotal += rutaFinal.duracion;
-    }
+    // ~25 km/h promedio en ciudad → duración estimada en segundos
+    const tiempoTotal = distanciaTotal > 0 ? (distanciaTotal / 6.94) : 0;
 
     setRutaDetallada(coordenadasCompletas);
     return { coordenadas: coordenadasCompletas, distancia: distanciaTotal, tiempo: tiempoTotal };
@@ -1164,23 +1135,8 @@ const PageZonasyRepartos = () => {
     }
 
     const resultadoRuta = await obtenerRutaCompleta(ruta);
-    const distancia = resultadoRuta.distancia;
-    const tiempo = resultadoRuta.tiempo;
-    if (distancia === 0 || tiempo === 0) {
-      // La lista de paradas sí quedó; Directions falló. Permitir Excel igual.
-      setDistanciaTotal(0);
-      setTiempoEstimado(0);
-      setRutaLista(true);
-      setCargandoRuta(false);
-      alert(
-        'No se pudo calcular el recorrido en el mapa (Directions), pero la lista de paradas quedó armada y podés descargar el Excel.'
-      );
-      fetchClientesAtendidos();
-      setVistaMovil('mapa');
-      return;
-    }
-    setDistanciaTotal(distancia);
-    setTiempoEstimado(tiempo);
+    setDistanciaTotal(resultadoRuta.distancia);
+    setTiempoEstimado(resultadoRuta.tiempo);
     setRutaLista(true);
 
     if (clienteAfectado !== null) {
