@@ -123,6 +123,14 @@ export default function ArmarHojaRutaModal({
     [listaOrdenada, seleccionados]
   );
 
+  const opcionesRep = useMemo(() => {
+    const nombres = repartidores
+      .map((r) => r.nombre.trim())
+      .filter(Boolean)
+      .sort((a, b) => a.localeCompare(b));
+    return ['todos', ...nombres, SIN_REPARTIDOR];
+  }, [repartidores]);
+
   if (!open) return null;
 
   const toggle = (id: number) => {
@@ -269,14 +277,6 @@ export default function ArmarHojaRutaModal({
       setExportando(false);
     }
   };
-
-  const opcionesRep = useMemo(() => {
-    const nombres = repartidores
-      .map((r) => r.nombre.trim())
-      .filter(Boolean)
-      .sort((a, b) => a.localeCompare(b));
-    return ['todos', ...nombres, SIN_REPARTIDOR];
-  }, [repartidores]);
 
   return (
     <div className="fixed inset-0 z-[2100] flex items-center justify-center bg-black/40 p-3 sm:p-4">
