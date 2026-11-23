@@ -1951,8 +1951,8 @@ const PageZonasyRepartos = () => {
         open={mostrarArmarHojaRuta}
         onClose={() => setMostrarArmarHojaRuta(false)}
         repartidorInicial={filtroRepartidor}
-        clientes={clientesParaMapa
-          .filter((c) => clienteCoincideFiltros(c, filtrosMapa))
+        clientes={clientes
+          .filter((c) => c.estado !== false && clienteCoincideFiltros(c, filtrosMapa))
           .map((c) => ({
             id: c.id,
             nombre: c.nombre,
@@ -1968,6 +1968,12 @@ const PageZonasyRepartos = () => {
           const rutaCompleta = ruta
             .map((r) => porId.get(r.id))
             .filter((c): c is ClienteConCoords => c != null);
+          if (rutaCompleta.length === 0) {
+            alert(
+              'Ningún cliente seleccionado tiene coordenadas para dibujar en el mapa. El Excel igual puede incluirlos.'
+            );
+            return;
+          }
           await generarRutaEnMapa(rutaCompleta);
           setVistaMovil('mapa');
         }}

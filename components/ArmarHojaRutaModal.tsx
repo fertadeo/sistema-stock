@@ -12,11 +12,32 @@ type ClienteRuta = {
   direccion: string;
   telefono: string;
   repartidor: string | null;
-  latitud: number;
-  longitud: number;
+  latitud: number | null;
+  longitud: number | null;
   piso?: string | null;
   departamento?: string | null;
 };
+
+type ClienteRutaConCoords = ClienteRuta & { latitud: number; longitud: number };
+
+function tieneCoordenadas(c: ClienteRuta): c is ClienteRutaConCoords {
+  return (
+    c.latitud != null &&
+    c.longitud != null &&
+    Number.isFinite(c.latitud) &&
+    Number.isFinite(c.longitud) &&
+    !(c.latitud === 0 && c.longitud === 0)
+  );
+}
+
+/** Optimiza los que tienen coords; los sin ubicación van al final (por nombre). */
+function ordenarGrupoRuta(lista: ClienteRuta[]): ClienteRuta[] {
+  const conCoords = lista.filter(tieneCoordenadas);
+  const sinCoords = lista
+    .filter((c) => !tieneCoordenadas(c))
+    .sort((a, b) => (a.nombre || '').localeCompare(b.nombre || ''));
+  return [...optimizarRutaVecinoMasCercano(conCoords, ORIGEN_RUTA), ...sinCoords];
+}
 
 type RepartidorOption = {
   id: number;
@@ -57,24 +78,13 @@ export default function ArmarHojaRutaModal({
   const [error, setError] = useState('');
   const [exito, setExito] = useState('');
 
-  const clientesListables = useMemo(
-    () =>
-      clientes.filter(
-        (c) =>
-          Number.isFinite(c.latitud) &&
-          Number.isFinite(c.longitud) &&
-          !(c.latitud === 0 && c.longitud === 0)
-      ),
-    [clientes]
-  );
-
   const clientesPorRepartidor = useMemo(() => {
-    if (filtroRep === 'todos') return clientesListables;
+    if (filtroRep === 'todos') return clientes;
     if (filtroRep === SIN_REPARTIDOR) {
-      return clientesListables.filter((c) => !(c.repartidor || '').trim());
+      return clientes.filter((c) => !(c.repartidor || '').trim());
     }
-    return clientesListables.filter((c) => nombresCoinciden(c.repartidor, filtroRep));
-  }, [clientesListables, filtroRep]);
+    return clientes.filter((c) => nombresCoinciden(c.repartidor, filtroRep));
+  }, [clientes, filtroRep]);
 
   const textoBusqueda = busqueda.trim().toLowerCase();
 
@@ -194,7 +204,7 @@ export default function ArmarHojaRutaModal({
   /** Misma lógica que el Excel: si hay varios repartidores, una ruta por cada uno y se concatenan. */
   const construirRutaYGrupos = (sel: ClienteRuta[]) => {
     if (filtroRep !== 'todos') {
-      const ruta = optimizarRutaVecinoMasCercano(sel, ORIGEN_RUTA);
+      const ruta = ordenarGrupoRuta(sel);
       return {
         ruta,
         grupos: [{ repartidor: filtroRep, clientes: ruta }],
@@ -215,7 +225,7 @@ export default function ArmarHojaRutaModal({
       })
       .map(([repartidor, lista]) => ({
         repartidor,
-        clientes: optimizarRutaVecinoMasCercano(lista, ORIGEN_RUTA),
+        clientes: ordenarGrupoRuta(lista),
       }));
     return {
       ruta: grupos.flatMap((g) => g.clientes),
@@ -231,11 +241,16 @@ export default function ArmarHojaRutaModal({
     }
     const { ruta } = construirRutaYGrupos(sel);
     setOrdenRutaIds(ruta.map((c) => c.id));
+    const sinCoords = ruta.filter((c) => !tieneCoordenadas(c)).length;
     setError('');
-    setExito(
+    const base =
       filtroRep === 'todos'
         ? `Ruta armada: ${ruta.length} paradas (una secuencia por repartidor, desde la sodería).`
-        : `Ruta armada: ${ruta.length} paradas desde la sodería (vecino más cercano).`
+        : `Ruta armada: ${ruta.length} paradas desde la sodería (vecino más cercano).`;
+    setExito(
+      sinCoords > 0
+        ? `${base} ${sinCoords} sin coordenadas van al final (no se dibujan en el mapa).`
+        : base
     );
     return ruta;
   };
@@ -450,12 +465,13 @@ export default function ArmarHojaRutaModal({
               <li className="px-3 py-6 text-center text-sm text-gray-500">
                 {textoBusqueda
                   ? 'Ningún cliente coincide con la búsqueda.'
-                  : 'No hay clientes con coordenadas para este filtro.'}
+                  : 'No hay clientes para este filtro.'}
               </li>
             ) : (
               listaOrdenada.map((c) => {
                 const checked = seleccionados.has(c.id);
                 const parada = ordenIndex.get(c.id);
+                const sinUbicacion = !tieneCoordenadas(c);
                 return (
                   <li key={c.id} className="border-b border-gray-100 last:border-0">
                     <div className="flex items-start gap-3 px-3 py-2.5 hover:bg-gray-50">
@@ -476,8 +492,13 @@ export default function ArmarHojaRutaModal({
                         htmlFor={`hoja-ruta-cli-${c.id}`}
                         className="min-w-0 flex-1 cursor-pointer"
                       >
-                        <span className="block font-medium text-gray-900">
+                        <span className="flex flex-wrap items-center gap-2 font-medium text-gray-900">
                           {c.nombre || `Cliente ${c.id}`}
+                          {sinUbicacion ? (
+                            <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-800">
+                              Sin coordenadas
+                            </span>
+                          ) : null}
                         </span>
                         {c.direccion ? (
                           <span className="block text-xs text-gray-500">{c.direccion}</span>
@@ -517,8 +538,9 @@ export default function ArmarHojaRutaModal({
             </button>
           </div>
           <p className="text-xs text-gray-500">
-            La ruta parte desde la sodería y ordena por vecino más cercano. El Excel incluye el
-            fiado del repartidor anterior.
+            Incluye clientes sin coordenadas (aparecen en el Excel al final). La ruta en mapa
+            ordena por vecino más cercano desde la sodería. El Excel incluye el fiado del
+            repartidor anterior.
           </p>
 
           {error && (
