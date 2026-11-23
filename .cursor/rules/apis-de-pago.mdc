@@ -1,0 +1,34 @@
+---
+description: Prohibición de bugs de costo — APIs de pago (Google Maps, etc.)
+alwaysApply: true
+---
+
+# APIs de pago — no repetir el incidente de costos
+
+En noviembre 2026, un loop de **Google Directions (1 llamada por cliente)** vía el backend de Sodería generó **cargos de cientos de USD**. Eso es un bug de producto inaceptable.
+
+## Prohibido
+
+- Llamar a APIs de pago **dentro de un loop** (por cliente, por tramo, por fila, por pin).
+- Reactivar Google Maps / Directions / Geocoding / Places **sin pedido explícito del usuario** y sin las guardas de abajo.
+- Usar el backend como proxy hacia `maps.googleapis.com` “porque es más fácil”.
+- Geocoding masivo de clientes pendientes.
+- Auto-regenerar rutas en `useEffect` si eso dispara llamadas externas.
+
+## Obligatorio si alguna vez se reintroduce una API de pago
+
+1. Kill switch por env (`ENABLE_GOOGLE_MAPS=true` u equivalente). **Default: apagado.**
+2. Tope duro de llamadas por proceso / por request (presupuesto).
+3. Una sola llamada batch por operación de usuario, nunca N.
+4. Preferir cálculo local (Haversine, vecino más cercano) u OSM/Leaflet sin tarjeta.
+5. Documentar el costo estimado antes de mergear.
+
+## Estado actual (no romper)
+
+- Backend: Directions/Geocoding bloqueados.
+- Frontend: `GOOGLE_MAPS_JS_DISABLED = true` en `GoogleMapsProvider`; rutas en línea recta local.
+- No “arreglar el mapa” reactivando Google. Si piden mapa, proponer alternativa gratuita.
+
+## Al tocar mapas / rutas / geocode
+
+Verificar que **no** haya `fetch` a `maps.googleapis.com` ni loader de `@react-google-maps` activo. Correr `npm run assert:no-google-maps` si existe.

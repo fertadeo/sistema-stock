@@ -3,8 +3,10 @@
 import React, { createContext, useContext, ReactNode } from 'react';
 
 /**
- * Google Maps DESHABILITADO por costos.
- * No se carga el script de maps.googleapis.com (ni Places / Directions / Geocoding JS).
+ * Google Maps DESHABILITADO por costos (nov 2026: Directions N+1 → cargos altos).
+ * No se carga el script de Google (ni Places / Directions / Geocoding JS).
+ * NO poner en false sin pedido explícito + alternativa de presupuesto/OSM.
+ * `npm run assert:no-google-maps` exige que esto quede en true.
  */
 export const GOOGLE_MAPS_JS_DISABLED = true;
 

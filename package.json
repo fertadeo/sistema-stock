@@ -6,7 +6,9 @@
     "dev": "next dev --turbo",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint . --ext .ts,.tsx -c .eslintrc.json --fix"
+    "lint": "eslint . --ext .ts,.tsx -c .eslintrc.json --fix",
+    "assert:no-google-maps": "node scripts/assert-no-google-maps-billing.js",
+    "prebuild": "npm run assert:no-google-maps"
   },
   "dependencies": {
     "@heroicons/react": "^2.2.0",
