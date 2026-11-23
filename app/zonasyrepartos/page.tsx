@@ -1937,7 +1937,11 @@ const PageZonasyRepartos = () => {
         }))}
         repartidores={repartidores}
         onRutaGenerada={async (ruta) => {
-          await generarRutaEnMapa(ruta);
+          const porId = new Map(clientesParaMapa.map((c) => [c.id, c]));
+          const rutaCompleta = ruta
+            .map((r) => porId.get(r.id))
+            .filter((c): c is ClienteConCoords => c != null);
+          await generarRutaEnMapa(rutaCompleta);
           setVistaMovil('mapa');
         }}
       />
