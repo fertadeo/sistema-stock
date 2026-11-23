@@ -38,6 +38,7 @@ import {
 import { optimizarRutaVecinoMasCercano } from '@/lib/map/optimizarRuta';
 import { repartidorRutaService } from '@/lib/services/repartidorRutaService';
 import DelegarZonaModal from '@/components/DelegarZonaModal';
+import ArmarHojaRutaModal from '@/components/ArmarHojaRutaModal';
 
 interface Cliente {
   id: number;
@@ -162,6 +163,7 @@ const PageZonasyRepartos = () => {
   const [enviandoRuta, setEnviandoRuta] = useState(false);
   const [generandoHojaRutaZona, setGenerandoHojaRutaZona] = useState(false);
   const [mostrarDelegarZona, setMostrarDelegarZona] = useState(false);
+  const [mostrarArmarHojaRuta, setMostrarArmarHojaRuta] = useState(false);
   const [editandoColorRepartidor, setEditandoColorRepartidor] = useState<string | null>(null);
   const [colorPinBorrador, setColorPinBorrador] = useState<string>(REPARTIDOR_PIN_COLORS[0]);
   const [guardandoColorPin, setGuardandoColorPin] = useState(false);
@@ -1573,6 +1575,14 @@ const PageZonasyRepartos = () => {
                 {seguirRecorrido ? 'Detener seguimiento' : 'Seguir recorrido'}
               </button>
               <button
+                type="button"
+                className="px-4 py-2 mt-2 sm:mt-4 text-sm sm:text-base text-white bg-emerald-600 rounded hover:bg-emerald-700 w-full sm:w-auto"
+                onClick={() => setMostrarArmarHojaRuta(true)}
+                disabled={cargandoRuta}
+              >
+                Armar hoja de ruta
+              </button>
+              <button
                 className="px-4 py-2 mt-2 sm:mt-4 text-sm sm:text-base text-white bg-blue-500 rounded hover:bg-blue-600 w-full sm:w-auto"
                 onClick={() => generarRutaEnMapa()}
               >
@@ -1912,6 +1922,25 @@ const PageZonasyRepartos = () => {
           }}
         />
       )}
+      <ArmarHojaRutaModal
+        open={mostrarArmarHojaRuta}
+        onClose={() => setMostrarArmarHojaRuta(false)}
+        repartidorInicial={filtroRepartidor}
+        clientes={clientesParaMapa.map((c) => ({
+          id: c.id,
+          nombre: c.nombre,
+          direccion: c.direccion,
+          telefono: c.telefono,
+          repartidor: c.repartidor,
+          latitud: c.latitud,
+          longitud: c.longitud,
+        }))}
+        repartidores={repartidores}
+        onRutaGenerada={async (ruta) => {
+          await generarRutaEnMapa(ruta);
+          setVistaMovil('mapa');
+        }}
+      />
     </>
   );
 };
