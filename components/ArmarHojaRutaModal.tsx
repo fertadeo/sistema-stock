@@ -87,11 +87,13 @@ export default function ArmarHojaRutaModal({
     setFiltroRep(inicial);
   }, [open, repartidorInicial]);
 
+  // Solo al abrir o cambiar repartidor — no al refrescar la lista de clientes
   useEffect(() => {
     if (!open) return;
     setSeleccionados(new Set(clientesFiltrados.map((c) => c.id)));
     setOrdenRutaIds(null);
-  }, [open, filtroRep, clientesFiltrados]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, filtroRep]);
 
   const ordenIndex = useMemo(() => {
     const map = new Map<number, number>();
@@ -153,16 +155,52 @@ export default function ArmarHojaRutaModal({
     setOrdenRutaIds(null);
   };
 
+  /** Misma lógica que el Excel: si hay varios repartidores, una ruta por cada uno y se concatenan. */
+  const construirRutaYGrupos = (sel: ClienteRuta[]) => {
+    if (filtroRep !== 'todos') {
+      const ruta = optimizarRutaVecinoMasCercano(sel, ORIGEN_RUTA);
+      return {
+        ruta,
+        grupos: [{ repartidor: filtroRep, clientes: ruta }],
+      };
+    }
+    const porRep = new Map<string, ClienteRuta[]>();
+    for (const c of sel) {
+      const g = nombreGrupo(c.repartidor);
+      const lista = porRep.get(g) || [];
+      lista.push(c);
+      porRep.set(g, lista);
+    }
+    const grupos = Array.from(porRep.entries())
+      .sort(([a], [b]) => {
+        if (a === SIN_REPARTIDOR) return 1;
+        if (b === SIN_REPARTIDOR) return -1;
+        return a.localeCompare(b);
+      })
+      .map(([repartidor, lista]) => ({
+        repartidor,
+        clientes: optimizarRutaVecinoMasCercano(lista, ORIGEN_RUTA),
+      }));
+    return {
+      ruta: grupos.flatMap((g) => g.clientes),
+      grupos,
+    };
+  };
+
   const armarRuta = (): ClienteRuta[] => {
     const sel = clientesFiltrados.filter((c) => seleccionados.has(c.id));
     if (sel.length === 0) {
       setError('Seleccioná al menos un cliente');
       return [];
     }
-    const ruta = optimizarRutaVecinoMasCercano(sel, ORIGEN_RUTA);
+    const { ruta } = construirRutaYGrupos(sel);
     setOrdenRutaIds(ruta.map((c) => c.id));
     setError('');
-    setExito(`Ruta armada: ${ruta.length} paradas desde la sodería (vecino más cercano).`);
+    setExito(
+      filtroRep === 'todos'
+        ? `Ruta armada: ${ruta.length} paradas (una secuencia por repartidor, desde la sodería).`
+        : `Ruta armada: ${ruta.length} paradas desde la sodería (vecino más cercano).`
+    );
     return ruta;
   };
 
@@ -171,6 +209,7 @@ export default function ArmarHojaRutaModal({
       number,
       { repartidor_anterior: string | null; deuda_anterior: number }
     >();
+    let ok = false;
     try {
       const response = await authFetch(createApiUrl('/api/clientes/deudas-delegacion'), {
         method: 'POST',
@@ -178,6 +217,7 @@ export default function ArmarHojaRutaModal({
       });
       const json = await response.json().catch(() => ({}));
       if (response.ok && json.success !== false && Array.isArray(json.data)) {
+        ok = true;
         for (const row of json.data) {
           const id = Number(row.cliente_id);
           if (!id) continue;
@@ -191,7 +231,7 @@ export default function ArmarHojaRutaModal({
     } catch (err) {
       console.error('No se pudieron cargar fiados:', err);
     }
-    return deudaPorId;
+    return { deudaPorId, ok };
   };
 
   const exportarExcel = async () => {
@@ -202,21 +242,57 @@ export default function ArmarHojaRutaModal({
     setExportando(true);
     setError('');
     try {
-      let ruta = seleccionadosLista;
+      const sel = clientesFiltrados.filter((c) => seleccionados.has(c.id));
       const ordenValido =
         ordenRutaIds &&
-        ordenRutaIds.length === seleccionadosLista.length &&
-        seleccionadosLista.every((c) => ordenIndex.has(c.id));
-      if (!ordenValido) {
-        ruta = armarRuta();
-        if (ruta.length === 0) return;
-      }
+        ordenRutaIds.length === sel.length &&
+        sel.every((c) => ordenIndex.has(c.id));
+
+      const { ruta, grupos } = ordenValido
+        ? (() => {
+            const porId = new Map(sel.map((c) => [c.id, c]));
+            const rutaOrdenada = ordenRutaIds!
+              .map((id) => porId.get(id))
+              .filter((c): c is ClienteRuta => c != null);
+            // Reconstruir grupos en el mismo orden de secuencia ya armada (sin reoptimizar)
+            if (filtroRep !== 'todos') {
+              return {
+                ruta: rutaOrdenada,
+                grupos: [{ repartidor: filtroRep, clientes: rutaOrdenada }],
+              };
+            }
+            // Conservar el orden de aparición de grupos tal como en el mapa
+            const gruposOrdenados: { repartidor: string; clientes: ClienteRuta[] }[] = [];
+            const idxPorGrupo = new Map<string, number>();
+            for (const c of rutaOrdenada) {
+              const g = nombreGrupo(c.repartidor);
+              let idx = idxPorGrupo.get(g);
+              if (idx === undefined) {
+                idx = gruposOrdenados.length;
+                idxPorGrupo.set(g, idx);
+                gruposOrdenados.push({ repartidor: g, clientes: [] });
+              }
+              gruposOrdenados[idx].clientes.push(c);
+            }
+            return { ruta: rutaOrdenada, grupos: gruposOrdenados };
+          })()
+        : construirRutaYGrupos(sel);
+
+      if (ruta.length === 0) return;
+      setOrdenRutaIds(ruta.map((c) => c.id));
 
       if (onRutaGenerada) {
         await onRutaGenerada(ruta);
       }
 
-      const deudaPorId = await cargarDeudas(ruta.map((c) => c.id));
+      const { deudaPorId, ok: deudasOk } = await cargarDeudas(ruta.map((c) => c.id));
+      if (!deudasOk) {
+        const seguir = window.confirm(
+          'No se pudieron cargar los fiados del repartidor anterior. ¿Exportar igual sin deudas?'
+        );
+        if (!seguir) return;
+      }
+
       const conDeuda = (c: ClienteRuta) => {
         const d = deudaPorId.get(c.id);
         return {
@@ -231,33 +307,20 @@ export default function ArmarHojaRutaModal({
       const mes = ahora.getMonth() + 1;
 
       if (filtroRep === 'todos') {
-        // Una pestaña por repartidor
-        const porRep = new Map<string, ClienteRuta[]>();
-        for (const c of ruta) {
-          const g = nombreGrupo(c.repartidor);
-          const lista = porRep.get(g) || [];
-          lista.push(c);
-          porRep.set(g, lista);
-        }
-        const grupos = Array.from(porRep.entries())
-          .sort(([a], [b]) => {
-            if (a === SIN_REPARTIDOR) return 1;
-            if (b === SIN_REPARTIDOR) return -1;
-            return a.localeCompare(b);
-          })
-          .map(([repartidor, lista]) => ({
-            repartidor,
-            clientes: optimizarRutaVecinoMasCercano(lista, ORIGEN_RUTA).map(conDeuda),
-          }));
-
-        descargarHojasRutaExcel(grupos, {
-          anio,
-          mes,
-          zona: 'Selección',
-          diaReparto: 'ruta',
-          nombreArchivo: `hoja_ruta_seleccion_${anio}-${String(mes).padStart(2, '0')}`,
-          incluirDeudaDelegacion: true,
-        });
+        descargarHojasRutaExcel(
+          grupos.map((g) => ({
+            repartidor: g.repartidor,
+            clientes: g.clientes.map(conDeuda),
+          })),
+          {
+            anio,
+            mes,
+            zona: 'Selección',
+            diaReparto: 'ruta',
+            nombreArchivo: `hoja_ruta_seleccion_${anio}-${String(mes).padStart(2, '0')}`,
+            incluirDeudaDelegacion: true,
+          }
+        );
       } else {
         descargarHojaRutaExcel(ruta.map(conDeuda), {
           anio,

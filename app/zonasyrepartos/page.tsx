@@ -1134,7 +1134,8 @@ const PageZonasyRepartos = () => {
     return { coordenadas: coordenadasCompletas, distancia: distanciaTotal, tiempo: tiempoTotal };
   };
 
-  // Nuevo método para solo generar la ruta en el mapa
+  // Nuevo método para solo generar la ruta en el mapa.
+  // Si viene clientesPersonalizados, se respeta ese orden/conjunto (hoja de ruta / zona).
   const generarRutaEnMapa = async (
     clientesPersonalizados?: Array<
       Omit<Cliente, 'latitud' | 'longitud'> & { latitud: number; longitud: number }
@@ -1150,17 +1151,32 @@ const PageZonasyRepartos = () => {
       alert('No hay clientes que coincidan con los filtros seleccionados.');
       return;
     }
-    
+
     setCargandoRuta(true);
-    const ruta = optimizarRuta(seleccionados);
+    const ruta = clientesPersonalizados
+      ? seleccionados
+      : optimizarRuta(seleccionados);
     setRutaOptimizada(ruta);
     setMostrarRuta(true);
+    // Si la lista viene armada (modal/zona), limpiar omitidos viejos que sacarían paradas
+    if (clientesPersonalizados) {
+      setClientesOmitidos([]);
+    }
+
     const resultadoRuta = await obtenerRutaCompleta(ruta);
     const distancia = resultadoRuta.distancia;
     const tiempo = resultadoRuta.tiempo;
     if (distancia === 0 || tiempo === 0) {
-      setRutaLista(false);
+      // La lista de paradas sí quedó; Directions falló. Permitir Excel igual.
+      setDistanciaTotal(0);
+      setTiempoEstimado(0);
+      setRutaLista(true);
       setCargandoRuta(false);
+      alert(
+        'No se pudo calcular el recorrido en el mapa (Directions), pero la lista de paradas quedó armada y podés descargar el Excel.'
+      );
+      fetchClientesAtendidos();
+      setVistaMovil('mapa');
       return;
     }
     setDistanciaTotal(distancia);
@@ -1168,7 +1184,7 @@ const PageZonasyRepartos = () => {
     setRutaLista(true);
 
     if (clienteAfectado !== null) {
-      const sigueEnRuta = rutaOptimizada.some(c => c.id === clienteAfectado);
+      const sigueEnRuta = ruta.some((c) => c.id === clienteAfectado);
       if (!sigueEnRuta) {
         setEditingState({ isEditing: false, clienteId: null });
       }
@@ -1245,6 +1261,7 @@ const PageZonasyRepartos = () => {
         number,
         { repartidor_anterior: string | null; deuda_anterior: number }
       >();
+      let deudasCargadas = false;
       try {
         const response = await authFetch(createApiUrl('/api/clientes/deudas-delegacion'), {
           method: 'POST',
@@ -1252,6 +1269,7 @@ const PageZonasyRepartos = () => {
         });
         const json = await response.json().catch(() => ({}));
         if (response.ok && json.success !== false && Array.isArray(json.data)) {
+          deudasCargadas = true;
           for (const row of json.data) {
             const id = Number(row.cliente_id);
             if (!id) continue;
@@ -1264,6 +1282,13 @@ const PageZonasyRepartos = () => {
         }
       } catch (err) {
         console.error('No se pudieron cargar fiados para la hoja de ruta:', err);
+      }
+
+      if (!deudasCargadas) {
+        const seguir = window.confirm(
+          'No se pudieron cargar los fiados del repartidor anterior. ¿Exportar igual sin deudas?'
+        );
+        if (!seguir) return;
       }
 
       const conDeuda = (c: ClienteConCoords) => {
@@ -1926,15 +1951,17 @@ const PageZonasyRepartos = () => {
         open={mostrarArmarHojaRuta}
         onClose={() => setMostrarArmarHojaRuta(false)}
         repartidorInicial={filtroRepartidor}
-        clientes={clientesParaMapa.map((c) => ({
-          id: c.id,
-          nombre: c.nombre,
-          direccion: c.direccion,
-          telefono: c.telefono,
-          repartidor: c.repartidor,
-          latitud: c.latitud,
-          longitud: c.longitud,
-        }))}
+        clientes={clientesParaMapa
+          .filter((c) => clienteCoincideFiltros(c, filtrosMapa))
+          .map((c) => ({
+            id: c.id,
+            nombre: c.nombre,
+            direccion: c.direccion,
+            telefono: c.telefono,
+            repartidor: c.repartidor,
+            latitud: c.latitud,
+            longitud: c.longitud,
+          }))}
         repartidores={repartidores}
         onRutaGenerada={async (ruta) => {
           const porId = new Map(clientesParaMapa.map((c) => [c.id, c]));

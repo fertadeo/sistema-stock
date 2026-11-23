@@ -219,30 +219,39 @@ export default function DelegarZonaModal({
 
       if (ruta.length === 0) return;
 
-      const response = await authFetch(createApiUrl('/api/clientes/deudas-delegacion'), {
-        method: 'POST',
-        body: JSON.stringify({
-          cliente_ids: ruta.map((c) => c.id),
-        }),
-      });
-      const json = await response.json().catch(() => ({}));
-      if (!response.ok || json.success === false) {
-        throw new Error(json.message || 'No se pudieron obtener las deudas');
-      }
-
-      const deudas = Array.isArray(json.data) ? json.data : [];
       const deudaPorId = new Map<
         number,
         { repartidor_anterior: string | null; deuda_anterior: number }
       >();
-      for (const row of deudas) {
-        const id = Number(row.cliente_id);
-        if (!id) continue;
-        deudaPorId.set(id, {
-          repartidor_anterior:
-            typeof row.repartidor_anterior === 'string' ? row.repartidor_anterior : null,
-          deuda_anterior: Number(row.deuda_anterior) || 0,
+      let deudasOk = false;
+      try {
+        const response = await authFetch(createApiUrl('/api/clientes/deudas-delegacion'), {
+          method: 'POST',
+          body: JSON.stringify({
+            cliente_ids: ruta.map((c) => c.id),
+          }),
         });
+        const json = await response.json().catch(() => ({}));
+        if (response.ok && json.success !== false && Array.isArray(json.data)) {
+          deudasOk = true;
+          for (const row of json.data) {
+            const id = Number(row.cliente_id);
+            if (!id) continue;
+            deudaPorId.set(id, {
+              repartidor_anterior:
+                typeof row.repartidor_anterior === 'string' ? row.repartidor_anterior : null,
+              deuda_anterior: Number(row.deuda_anterior) || 0,
+            });
+          }
+        }
+      } catch (err) {
+        console.error('No se pudieron cargar fiados:', err);
+      }
+      if (!deudasOk) {
+        const seguir = window.confirm(
+          'No se pudieron cargar los fiados del repartidor anterior. ¿Exportar igual sin deudas?'
+        );
+        if (!seguir) return;
       }
 
       const clientesExcel = ruta.map((c) => {
