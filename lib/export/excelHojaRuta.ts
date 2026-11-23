@@ -102,6 +102,12 @@ const STYLES_XML = `
    <NumberFormat ss:Format="#,##0.00"/>
    ${BORDES}
   </Style>
+  <Style ss:ID="CeldaDineroCero">
+   <Font ss:FontName="Calibri" ss:Size="10" ss:Color="#64748B"/>
+   <Alignment ss:Horizontal="Right" ss:Vertical="Center"/>
+   <NumberFormat ss:Format="#,##0.00"/>
+   ${BORDES}
+  </Style>
  </Styles>`;
 
 export type ClienteHojaRuta = {
@@ -111,9 +117,9 @@ export type ClienteHojaRuta = {
   piso?: string | null;
   departamento?: string | null;
   repartidor?: string | null;
-  /** Repartidor de origen al migrar zona. */
+  /** Repartidor dueño del fiado / origen al migrar. */
   repartidor_anterior?: string | null;
-  /** Deuda pendiente con ese repartidor (a cobrar por el nuevo). */
+  /** Fiado pendiente registrado (cuenta corriente). */
   deuda_anterior?: number | null;
 };
 
@@ -122,6 +128,48 @@ export type HojaRutaGrupo = {
   repartidor: string;
   clientes: ClienteHojaRuta[];
 };
+
+/** Columnas opcionales de la hoja de ruta. */
+export type ColumnaHojaRuta =
+  | 'numero'
+  | 'nombre'
+  | 'direccion'
+  | 'telefono'
+  | 'fechas'
+  | 'repartidor_anterior'
+  | 'fiado'
+  | 'observaciones';
+
+export const ETIQUETAS_COLUMNAS_HOJA_RUTA: Record<ColumnaHojaRuta, string> = {
+  numero: '#',
+  nombre: 'Nombre',
+  direccion: 'Dirección',
+  telefono: 'Teléfono',
+  fechas: 'Fechas (lunes del mes)',
+  repartidor_anterior: 'Rep. / fiado de',
+  fiado: 'Fiado $',
+  observaciones: 'Observaciones',
+};
+
+export const COLUMNAS_HOJA_RUTA_DEFAULT: ColumnaHojaRuta[] = [
+  'numero',
+  'nombre',
+  'direccion',
+  'telefono',
+  'fechas',
+  'repartidor_anterior',
+  'fiado',
+  'observaciones',
+];
+
+export function formatearMontoFiado(valor: number | null | undefined): string {
+  const n = Number(valor);
+  const monto = Number.isFinite(n) ? n : 0;
+  return monto.toLocaleString('es-AR', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+}
 
 function formatearDireccion(cliente: ClienteHojaRuta): string {
   const partes = [cliente.direccion || ''];
@@ -153,8 +201,13 @@ type OpcionesHojaRuta = {
   zona?: string;
   diaReparto?: string;
   nombreArchivo?: string;
-  /** Agrega columnas de repartidor anterior y deuda a cobrar. */
+  /**
+   * Compat: si true y no hay `columnas`, incluye Rep. anterior + Fiado $.
+   * Si false, esas columnas quedan fuera salvo que vengan en `columnas`.
+   */
   incluirDeudaDelegacion?: boolean;
+  /** Columnas a exportar (orden = orden en el Excel). */
+  columnas?: ColumnaHojaRuta[];
 };
 
 const NOMBRES_MES = [
@@ -172,6 +225,43 @@ const NOMBRES_MES = [
   'Diciembre',
 ];
 
+export function resolverColumnasHojaRuta(
+  opciones: Pick<OpcionesHojaRuta, 'columnas' | 'incluirDeudaDelegacion'>
+): ColumnaHojaRuta[] {
+  if (opciones.columnas && opciones.columnas.length > 0) {
+    return opciones.columnas;
+  }
+  if (opciones.incluirDeudaDelegacion === false) {
+    return COLUMNAS_HOJA_RUTA_DEFAULT.filter(
+      (c) => c !== 'repartidor_anterior' && c !== 'fiado'
+    );
+  }
+  return [...COLUMNAS_HOJA_RUTA_DEFAULT];
+}
+
+function anchoColumna(col: ColumnaHojaRuta): number {
+  switch (col) {
+    case 'numero':
+      return 28;
+    case 'nombre':
+      return 118;
+    case 'direccion':
+      return 168;
+    case 'telefono':
+      return 78;
+    case 'fechas':
+      return 58;
+    case 'repartidor_anterior':
+      return 92;
+    case 'fiado':
+      return 72;
+    case 'observaciones':
+      return 88;
+    default:
+      return 80;
+  }
+}
+
 function construirWorksheetXml(
   clientes: ClienteHojaRuta[],
   opts: {
@@ -179,60 +269,94 @@ function construirWorksheetXml(
     titulo: string;
     subtitulo: string;
     lunes: Date[];
-    conDeuda: boolean;
+    columnas: ColumnaHojaRuta[];
   }
 ): string {
-  const { sheetName, titulo, subtitulo, lunes, conDeuda } = opts;
-  const colCount = 4 + lunes.length + (conDeuda ? 2 : 0) + 1;
+  const { sheetName, titulo, subtitulo, lunes, columnas } = opts;
+  const colCount =
+    columnas.reduce((acc, col) => acc + (col === 'fechas' ? Math.max(lunes.length, 1) : 1), 0) || 1;
 
-  const columnasXml = [
-    `<Column ss:Width="28"/>`,
-    `<Column ss:Width="118"/>`,
-    `<Column ss:Width="168"/>`,
-    `<Column ss:Width="78"/>`,
-    ...lunes.map(() => `<Column ss:Width="58"/>`),
-    ...(conDeuda ? [`<Column ss:Width="92"/>`, `<Column ss:Width="72"/>`] : []),
-    `<Column ss:Width="88"/>`,
-  ].join('\n   ');
+  const columnasXml = columnas
+    .flatMap((col) => {
+      if (col === 'fechas') {
+        const fechas = lunes.length > 0 ? lunes : [new Date()];
+        return fechas.map(() => `<Column ss:Width="${anchoColumna('fechas')}"/>`);
+      }
+      return [`<Column ss:Width="${anchoColumna(col)}"/>`];
+    })
+    .join('\n   ');
 
-  const headerLabels = [
-    '#',
-    'Nombre',
-    'Dirección',
-    'Teléfono',
-    ...lunes.map((fecha) => formatearFechaCorta(fecha)),
-    ...(conDeuda ? ['Rep. anterior', 'Deuda $'] : []),
-    'Observaciones',
-  ];
+  const headerLabels: { label: string; esFecha: boolean }[] = [];
+  for (const col of columnas) {
+    if (col === 'fechas') {
+      const fechas = lunes.length > 0 ? lunes : [];
+      if (fechas.length === 0) {
+        headerLabels.push({ label: 'Fecha', esFecha: true });
+      } else {
+        for (const fecha of fechas) {
+          headerLabels.push({ label: formatearFechaCorta(fecha), esFecha: true });
+        }
+      }
+    } else if (col === 'fiado') {
+      headerLabels.push({ label: 'Fiado $', esFecha: false });
+    } else if (col === 'repartidor_anterior') {
+      headerLabels.push({ label: 'Rep. / fiado de', esFecha: false });
+    } else {
+      headerLabels.push({ label: ETIQUETAS_COLUMNAS_HOJA_RUTA[col], esFecha: false });
+    }
+  }
 
   const headerCells = headerLabels
-    .map((label, index) => {
-      const esFecha = index >= 4 && index < 4 + lunes.length;
-      return cellString(label, esFecha ? 'HeaderFecha' : 'Header');
-    })
+    .map(({ label, esFecha }) => cellString(label, esFecha ? 'HeaderFecha' : 'Header'))
     .join('');
 
   const dataRows = clientes
     .map((cliente, index) => {
-      const celdas = [
-        cellNumber(index + 1, 'CeldaNum'),
-        cellString(cliente.nombre || '', 'CeldaTexto'),
-        cellString(formatearDireccion(cliente), 'CeldaTexto'),
-        cellString(cliente.telefono || '', 'CeldaCentro'),
-        ...lunes.map(() => cellEmpty('CeldaEscritura')),
-        ...(conDeuda
-          ? [
+      const celdas: string[] = [];
+      for (const col of columnas) {
+        switch (col) {
+          case 'numero':
+            celdas.push(cellNumber(index + 1, 'CeldaNum'));
+            break;
+          case 'nombre':
+            celdas.push(cellString(cliente.nombre || '', 'CeldaTexto'));
+            break;
+          case 'direccion':
+            celdas.push(cellString(formatearDireccion(cliente), 'CeldaTexto'));
+            break;
+          case 'telefono':
+            celdas.push(cellString(cliente.telefono || '', 'CeldaCentro'));
+            break;
+          case 'fechas': {
+            const fechas = lunes.length > 0 ? lunes : [null];
+            for (const _ of fechas) {
+              celdas.push(cellEmpty('CeldaEscritura'));
+            }
+            break;
+          }
+          case 'repartidor_anterior':
+            celdas.push(
               cellString(
                 cliente.repartidor_anterior || cliente.repartidor || 'Sin repartidor',
                 'CeldaTexto'
-              ),
-              Number(cliente.deuda_anterior || 0) > 0
-                ? cellNumber(Number(cliente.deuda_anterior), 'CeldaDinero')
-                : cellEmpty('CeldaEscritura'),
-            ]
-          : []),
-        cellEmpty('CeldaEscritura'),
-      ];
+              )
+            );
+            break;
+          case 'fiado': {
+            const monto = Number(cliente.deuda_anterior);
+            const valor = Number.isFinite(monto) ? monto : 0;
+            celdas.push(
+              cellNumber(valor, valor > 0 ? 'CeldaDinero' : 'CeldaDineroCero')
+            );
+            break;
+          }
+          case 'observaciones':
+            celdas.push(cellEmpty('CeldaEscritura'));
+            break;
+          default:
+            break;
+        }
+      }
       return `<Row ss:Height="30">${celdas.join('')}</Row>`;
     })
     .join('\n   ');
@@ -307,7 +431,8 @@ export function descargarHojasRutaExcel(
   const anio = opciones.anio ?? ahora.getFullYear();
   const mes = opciones.mes ?? ahora.getMonth() + 1;
   const lunes = lunesDelMes(anio, mes);
-  const conDeuda = Boolean(opciones.incluirDeudaDelegacion);
+  const columnas = resolverColumnasHojaRuta(opciones);
+  const conFiado = columnas.includes('fiado');
   const mesNombre = NOMBRES_MES[mes - 1] || String(mes);
   const zonaNombre = (opciones.zona || '').trim();
   const usados = new Set<string>();
@@ -324,15 +449,15 @@ export function descargarHojasRutaExcel(
       ]
         .filter(Boolean)
         .join(' · ');
-      const subtitulo = conDeuda
-        ? `Zona y repartidor. Completá a mano las fechas. Deuda = fiado del repartidor anterior.`
-        : `Zona y repartidor. Completá a mano las columnas de fecha (venta / cobro / notas).`;
+      const subtitulo = conFiado
+        ? `Completá a mano las fechas. Fiado $ = saldo registrado en cuenta corriente.`
+        : `Completá a mano las columnas de fecha (venta / cobro / notas).`;
       return construirWorksheetXml(grupo.clientes, {
         sheetName,
         titulo,
         subtitulo,
         lunes,
-        conDeuda,
+        columnas,
       });
     })
     .join('\n');

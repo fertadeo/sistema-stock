@@ -2,7 +2,15 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import { authFetch, createApiUrl } from '@/lib/api/fetchWithAuth';
-import { descargarHojaRutaExcel, descargarHojasRutaExcel } from '@/lib/export/excelHojaRuta';
+import {
+  COLUMNAS_HOJA_RUTA_DEFAULT,
+  ColumnaHojaRuta,
+  ETIQUETAS_COLUMNAS_HOJA_RUTA,
+  ClienteHojaRuta,
+  descargarHojasRutaExcel,
+  formatearMontoFiado,
+  lunesDelMes,
+} from '@/lib/export/excelHojaRuta';
 import { ORIGEN_RUTA, optimizarRutaVecinoMasCercano } from '@/lib/map/optimizarRuta';
 import { nombresCoinciden } from '@/lib/map/repartidorMarkers';
 
@@ -16,6 +24,17 @@ type ClienteRuta = {
   longitud: number | null;
   piso?: string | null;
   departamento?: string | null;
+};
+
+type ClienteExcel = ClienteRuta & ClienteHojaRuta;
+
+type PreviewExport = {
+  grupos: { repartidor: string; clientes: ClienteExcel[] }[];
+  anio: number;
+  mes: number;
+  zona: string;
+  nombreArchivo: string;
+  deudasOk: boolean;
 };
 
 type ClienteRutaConCoords = ClienteRuta & { latitud: number; longitud: number };
@@ -77,6 +96,10 @@ export default function ArmarHojaRutaModal({
   const [exportando, setExportando] = useState(false);
   const [error, setError] = useState('');
   const [exito, setExito] = useState('');
+  const [preview, setPreview] = useState<PreviewExport | null>(null);
+  const [columnasExcel, setColumnasExcel] = useState<ColumnaHojaRuta[]>([
+    ...COLUMNAS_HOJA_RUTA_DEFAULT,
+  ]);
 
   const clientesPorRepartidor = useMemo(() => {
     if (filtroRep === 'todos') return clientes;
@@ -110,6 +133,8 @@ export default function ArmarHojaRutaModal({
     setExito('');
     setOrdenRutaIds(null);
     setBusqueda('');
+    setPreview(null);
+    setColumnasExcel([...COLUMNAS_HOJA_RUTA_DEFAULT]);
     const inicial =
       repartidorInicial && repartidorInicial !== 'todos'
         ? repartidorInicial
@@ -162,6 +187,26 @@ export default function ArmarHojaRutaModal({
       .sort((a, b) => a.localeCompare(b));
     return ['todos', ...nombres, SIN_REPARTIDOR];
   }, [repartidores]);
+
+  const previewClientes = useMemo(
+    () => (preview ? preview.grupos.flatMap((g) => g.clientes) : []),
+    [preview]
+  );
+
+  const previewLunes = useMemo(
+    () => (preview ? lunesDelMes(preview.anio, preview.mes) : []),
+    [preview]
+  );
+
+  const previewTotalFiado = useMemo(
+    () => previewClientes.reduce((acc, c) => acc + (Number(c.deuda_anterior) || 0), 0),
+    [previewClientes]
+  );
+
+  const previewConFiado = useMemo(
+    () => previewClientes.filter((c) => (Number(c.deuda_anterior) || 0) > 0).length,
+    [previewClientes]
+  );
 
   if (!open) return null;
 
@@ -285,13 +330,27 @@ export default function ArmarHojaRutaModal({
     return { deudaPorId, ok };
   };
 
-  const exportarExcel = async () => {
+  const toggleColumnaExcel = (col: ColumnaHojaRuta) => {
+    setColumnasExcel((prev) => {
+      if (prev.includes(col)) {
+        // Nombre siempre queda
+        if (col === 'nombre') return prev;
+        const next = prev.filter((c) => c !== col);
+        return next.length > 0 ? next : prev;
+      }
+      const orden = COLUMNAS_HOJA_RUTA_DEFAULT;
+      return orden.filter((c) => c === col || prev.includes(c));
+    });
+  };
+
+  const prepararPreviewExcel = async () => {
     if (seleccionadosLista.length === 0) {
       setError('Seleccioná al menos un cliente');
       return;
     }
     setExportando(true);
     setError('');
+    setExito('');
     try {
       const sel = clientesPorRepartidor.filter((c) => seleccionados.has(c.id));
       const ordenValido =
@@ -305,14 +364,12 @@ export default function ArmarHojaRutaModal({
             const rutaOrdenada = ordenRutaIds!
               .map((id) => porId.get(id))
               .filter((c): c is ClienteRuta => c != null);
-            // Reconstruir grupos en el mismo orden de secuencia ya armada (sin reoptimizar)
             if (filtroRep !== 'todos') {
               return {
                 ruta: rutaOrdenada,
                 grupos: [{ repartidor: filtroRep, clientes: rutaOrdenada }],
               };
             }
-            // Conservar el orden de aparición de grupos tal como en el mapa
             const gruposOrdenados: { repartidor: string; clientes: ClienteRuta[] }[] = [];
             const idxPorGrupo = new Map<string, number>();
             for (const c of rutaOrdenada) {
@@ -338,13 +395,12 @@ export default function ArmarHojaRutaModal({
 
       const { deudaPorId, ok: deudasOk } = await cargarDeudas(ruta.map((c) => c.id));
       if (!deudasOk) {
-        const seguir = window.confirm(
-          'No se pudieron cargar los fiados del repartidor anterior. ¿Exportar igual sin deudas?'
+        setError(
+          'No se pudieron cargar los fiados. Podés seguir y exportar con Fiado $ en 0, o cancelar.'
         );
-        if (!seguir) return;
       }
 
-      const conDeuda = (c: ClienteRuta) => {
+      const conDeuda = (c: ClienteRuta): ClienteExcel => {
         const d = deudaPorId.get(c.id);
         return {
           ...c,
@@ -356,41 +412,268 @@ export default function ArmarHojaRutaModal({
       const ahora = new Date();
       const anio = ahora.getFullYear();
       const mes = ahora.getMonth() + 1;
+      const zona = filtroRep === 'todos' ? 'Selección' : filtroRep;
+      const nombreArchivo =
+        filtroRep === 'todos'
+          ? `hoja_ruta_seleccion_${anio}-${String(mes).padStart(2, '0')}`
+          : `hoja_ruta_${filtroRep.replace(/\s+/g, '_')}_${anio}-${String(mes).padStart(2, '0')}`;
 
-      if (filtroRep === 'todos') {
-        descargarHojasRutaExcel(
-          grupos.map((g) => ({
-            repartidor: g.repartidor,
-            clientes: g.clientes.map(conDeuda),
-          })),
-          {
-            anio,
-            mes,
-            zona: 'Selección',
-            diaReparto: 'ruta',
-            nombreArchivo: `hoja_ruta_seleccion_${anio}-${String(mes).padStart(2, '0')}`,
-            incluirDeudaDelegacion: true,
-          }
-        );
-      } else {
-        descargarHojaRutaExcel(ruta.map(conDeuda), {
-          anio,
-          mes,
-          repartidor: filtroRep,
-          zona: filtroRep,
-          diaReparto: 'ruta',
-          nombreArchivo: `hoja_ruta_${filtroRep.replace(/\s+/g, '_')}_${anio}-${String(mes).padStart(2, '0')}`,
-          incluirDeudaDelegacion: true,
-        });
+      if (!columnasExcel.includes('fiado')) {
+        setColumnasExcel([...COLUMNAS_HOJA_RUTA_DEFAULT]);
       }
 
-      setExito(`Excel listo: ${ruta.length} clientes en orden de proximidad.`);
+      setPreview({
+        grupos: grupos.map((g) => ({
+          repartidor: g.repartidor,
+          clientes: g.clientes.map(conDeuda),
+        })),
+        anio,
+        mes,
+        zona,
+        nombreArchivo,
+        deudasOk,
+      });
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'No se pudo exportar el Excel');
+      setError(err instanceof Error ? err.message : 'No se pudo preparar el Excel');
     } finally {
       setExportando(false);
     }
   };
+
+  const confirmarDescargaExcel = () => {
+    if (!preview) return;
+    if (columnasExcel.length === 0) {
+      setError('Elegí al menos una columna');
+      return;
+    }
+    try {
+      descargarHojasRutaExcel(preview.grupos, {
+        anio: preview.anio,
+        mes: preview.mes,
+        zona: preview.zona,
+        diaReparto: 'ruta',
+        nombreArchivo: preview.nombreArchivo,
+        columnas: columnasExcel,
+        incluirDeudaDelegacion: columnasExcel.includes('fiado'),
+      });
+      const total = preview.grupos.reduce((acc, g) => acc + g.clientes.length, 0);
+      const totalFiado = preview.grupos.reduce(
+        (acc, g) =>
+          acc + g.clientes.reduce((s, c) => s + (Number(c.deuda_anterior) || 0), 0),
+        0
+      );
+      setExito(
+        `Excel listo: ${total} clientes · Fiado total $${formatearMontoFiado(totalFiado)}.`
+      );
+      setPreview(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo exportar el Excel');
+    }
+  };
+
+  if (preview) {
+    const filasPreview = previewClientes.slice(0, 12);
+    return (
+      <div className="fixed inset-0 z-[2100] flex items-center justify-center bg-black/40 p-3 sm:p-4">
+        <div className="flex max-h-[92vh] w-full max-w-4xl flex-col overflow-hidden rounded-xl bg-white shadow-xl">
+          <div className="border-b border-gray-100 px-4 py-3">
+            <h2 className="text-lg font-semibold text-gray-900">Vista previa del Excel</h2>
+            <p className="text-sm text-gray-500">
+              Revisá los fiados y elegí qué columnas incluir antes de descargar.
+            </p>
+          </div>
+
+          <div className="space-y-3 overflow-y-auto px-4 py-4">
+            {!preview.deudasOk && (
+              <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+                No se pudieron cargar los fiados desde el servidor. Los montos pueden aparecer en
+                $0,00.
+              </p>
+            )}
+
+            <div className="flex flex-wrap gap-3 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm">
+              <span>
+                <strong>{previewClientes.length}</strong> clientes
+              </span>
+              <span>
+                <strong>{previewConFiado}</strong> con fiado
+              </span>
+              <span className="font-semibold text-red-700">
+                Total fiado ${formatearMontoFiado(previewTotalFiado)}
+              </span>
+            </div>
+
+            <div>
+              <p className="mb-2 text-sm font-medium text-gray-700">Columnas del Excel</p>
+              <div className="flex flex-wrap gap-2">
+                {COLUMNAS_HOJA_RUTA_DEFAULT.map((col) => {
+                  const checked = columnasExcel.includes(col);
+                  const disabled = col === 'nombre';
+                  return (
+                    <label
+                      key={col}
+                      className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs ${
+                        checked
+                          ? 'border-green-300 bg-green-50 text-green-900'
+                          : 'border-gray-200 bg-white text-gray-600'
+                      } ${disabled ? 'opacity-70' : 'cursor-pointer'}`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        disabled={disabled}
+                        onChange={() => toggleColumnaExcel(col)}
+                        className="rounded"
+                      />
+                      {ETIQUETAS_COLUMNAS_HOJA_RUTA[col]}
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="overflow-x-auto rounded-lg border border-gray-200">
+              <table className="min-w-full border-collapse text-left text-xs">
+                <thead className="bg-slate-100 text-gray-700">
+                  <tr>
+                    {columnasExcel.flatMap((col) => {
+                      if (col === 'fechas') {
+                        return previewLunes.slice(0, 2).map((fecha) => (
+                          <th
+                            key={`${col}-${fecha.toISOString()}`}
+                            className="whitespace-nowrap border-b border-gray-200 px-2 py-2 font-semibold"
+                          >
+                            {String(fecha.getDate()).padStart(2, '0')}/
+                            {String(fecha.getMonth() + 1).padStart(2, '0')}
+                          </th>
+                        ));
+                      }
+                      return [
+                        <th
+                          key={col}
+                          className="whitespace-nowrap border-b border-gray-200 px-2 py-2 font-semibold"
+                        >
+                          {col === 'fiado'
+                            ? 'Fiado $'
+                            : col === 'repartidor_anterior'
+                              ? 'Rep. / fiado de'
+                              : ETIQUETAS_COLUMNAS_HOJA_RUTA[col]}
+                        </th>,
+                      ];
+                    })}
+                  </tr>
+                </thead>
+                <tbody>
+                  {filasPreview.map((c, idx) => (
+                    <tr key={c.id} className="odd:bg-white even:bg-slate-50">
+                      {columnasExcel.flatMap((col) => {
+                        if (col === 'fechas') {
+                          return previewLunes.slice(0, 2).map((fecha) => (
+                            <td
+                              key={`${c.id}-${fecha.toISOString()}`}
+                              className="border-b border-gray-100 px-2 py-1.5 text-gray-300"
+                            >
+                              —
+                            </td>
+                          ));
+                        }
+                        if (col === 'numero') {
+                          return [
+                            <td key={col} className="border-b border-gray-100 px-2 py-1.5 text-gray-500">
+                              {idx + 1}
+                            </td>,
+                          ];
+                        }
+                        if (col === 'nombre') {
+                          return [
+                            <td key={col} className="border-b border-gray-100 px-2 py-1.5 font-medium">
+                              {c.nombre || `Cliente ${c.id}`}
+                            </td>,
+                          ];
+                        }
+                        if (col === 'direccion') {
+                          return [
+                            <td key={col} className="max-w-[180px] truncate border-b border-gray-100 px-2 py-1.5">
+                              {c.direccion || '—'}
+                            </td>,
+                          ];
+                        }
+                        if (col === 'telefono') {
+                          return [
+                            <td key={col} className="border-b border-gray-100 px-2 py-1.5">
+                              {c.telefono || '—'}
+                            </td>,
+                          ];
+                        }
+                        if (col === 'repartidor_anterior') {
+                          return [
+                            <td key={col} className="border-b border-gray-100 px-2 py-1.5">
+                              {c.repartidor_anterior || c.repartidor || 'Sin repartidor'}
+                            </td>,
+                          ];
+                        }
+                        if (col === 'fiado') {
+                          const monto = Number(c.deuda_anterior) || 0;
+                          return [
+                            <td
+                              key={col}
+                              className={`border-b border-gray-100 px-2 py-1.5 text-right font-semibold ${
+                                monto > 0 ? 'text-red-700' : 'text-gray-400'
+                              }`}
+                            >
+                              ${formatearMontoFiado(monto)}
+                            </td>,
+                          ];
+                        }
+                        return [
+                          <td key={col} className="border-b border-gray-100 px-2 py-1.5 text-gray-300">
+                            —
+                          </td>,
+                        ];
+                      })}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              {previewClientes.length > filasPreview.length ? (
+                <p className="border-t border-gray-100 px-3 py-2 text-xs text-gray-500">
+                  Mostrando {filasPreview.length} de {previewClientes.length} filas. El Excel
+                  incluye todos.
+                </p>
+              ) : null}
+            </div>
+
+            {error && (
+              <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+                {error}
+              </p>
+            )}
+          </div>
+
+          <div className="flex flex-col gap-2 border-t border-gray-100 px-4 py-3 sm:flex-row">
+            <button
+              type="button"
+              onClick={() => {
+                setPreview(null);
+                setError('');
+              }}
+              className="w-full rounded-lg bg-gray-100 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-200"
+            >
+              Volver
+            </button>
+            <button
+              type="button"
+              onClick={confirmarDescargaExcel}
+              disabled={!columnasExcel.includes('nombre')}
+              className="w-full rounded-lg bg-green-600 px-4 py-2 text-sm font-medium text-white hover:bg-green-700 disabled:opacity-50"
+            >
+              Descargar Excel
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="fixed inset-0 z-[2100] flex items-center justify-center bg-black/40 p-3 sm:p-4">
@@ -530,17 +813,18 @@ export default function ArmarHojaRutaModal({
             </button>
             <button
               type="button"
-              onClick={() => void exportarExcel()}
+              onClick={() => void prepararPreviewExcel()}
               disabled={seleccionadosLista.length === 0 || exportando}
               className="w-full rounded-lg bg-green-600 px-3 py-2 text-sm font-medium text-white hover:bg-green-700 disabled:opacity-50"
             >
-              {exportando ? 'Exportando…' : `Exportar Excel (${seleccionadosLista.length})`}
+              {exportando
+                ? 'Cargando fiados…'
+                : `Vista previa Excel (${seleccionadosLista.length})`}
             </button>
           </div>
           <p className="text-xs text-gray-500">
-            Incluye clientes sin coordenadas (aparecen en el Excel al final). La ruta en mapa
-            ordena por vecino más cercano desde la sodería. El Excel incluye el fiado del
-            repartidor anterior.
+            Incluye clientes sin coordenadas. Antes de descargar vas a ver los fiados
+            registrados y podés elegir qué columnas van al Excel.
           </p>
 
           {error && (
