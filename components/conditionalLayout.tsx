@@ -19,6 +19,11 @@ const ConditionalLayout: React.FC<PropsWithChildren<{}>> = ({ children }) => {
   const hasStoredToken = Boolean(getStoredToken());
 
   useEffect(() => {
+    if (currentPath === '/zonasyrepartos' || currentPath.startsWith('/zonasyrepartos/')) {
+      router.replace('/home');
+      return;
+    }
+
     if (loading) return;
 
     // Si hay token en storage pero user aún no hidrató (race post-login), no expulsar.
@@ -32,7 +37,15 @@ const ConditionalLayout: React.FC<PropsWithChildren<{}>> = ({ children }) => {
     if (isLoginPage && user) {
       router.replace(defaultRoute);
     }
-  }, [loading, isPublic, isLoginPage, user, defaultRoute, router]);
+  }, [loading, isPublic, isLoginPage, user, defaultRoute, router, currentPath]);
+
+  if (currentPath === '/zonasyrepartos' || currentPath.startsWith('/zonasyrepartos/')) {
+    return (
+      <div className="flex justify-center items-center min-h-screen text-gray-500">
+        Zonas y Repartos está deshabilitado.
+      </div>
+    );
+  }
 
   if ((loading || (!user && hasStoredToken)) && !isLoginPage) {
     return (

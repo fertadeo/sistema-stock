@@ -29,6 +29,11 @@ export default function middleware(request: NextRequest) {
     return NextResponse.redirect(new URL('/repartidor/rapido', request.url));
   }
 
+  // El mapa de zonas no se abre: Google Maps queda bloqueado por costos.
+  if (pathname === '/zonasyrepartos' || pathname.startsWith('/zonasyrepartos/')) {
+    return NextResponse.redirect(new URL('/home', request.url));
+  }
+
   if (pathname.startsWith('/salubridad')) {
     if (role !== 'superadmin') {
       return NextResponse.redirect(new URL('/home', request.url));

@@ -8,7 +8,6 @@ import { useAuth } from '@/contexts/AuthContext';
 import {
   HomeIcon,
   UserGroupIcon,
-  MapPinIcon,
   CubeIcon,
   ShoppingCartIcon,
   TruckIcon,
@@ -34,7 +33,6 @@ export const SideBar = () => {
     const items: NavItem[] = [
       { href: '/home', label: 'Inicio', icon: <HomeIcon className="w-5 h-5 shrink-0" /> },
       { href: '/clientes', label: 'Clientes', icon: <UserGroupIcon className="w-5 h-5 shrink-0" /> },
-      { href: '/zonasyrepartos', label: 'Zonas y Repartos', icon: <MapPinIcon className="w-5 h-5 shrink-0" /> },
       { href: '/productos', label: 'Productos', icon: <CubeIcon className="w-5 h-5 shrink-0" /> },
       { href: '/ventas', label: 'Ventas', icon: <ShoppingCartIcon className="w-5 h-5 shrink-0" /> },
       { href: '/repartidor', label: 'Repartidor', icon: <TruckIcon className="w-5 h-5 shrink-0" /> },
