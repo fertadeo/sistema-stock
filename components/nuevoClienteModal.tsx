@@ -530,7 +530,7 @@ const NuevoClienteModal: React.FC<NuevoClienteModalProps> = ({
                 )}
                 {direccion.trim() && !latitud && (
                   <p className="mt-1 text-xs text-gray-500">
-                    Elegí una sugerencia de Google o usá &quot;Mi ubicación&quot; si la ruta no coincide.
+                    Las sugerencias de Google están pausadas. Escribí la dirección a mano.
                   </p>
                 )}
               </div>

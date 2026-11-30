@@ -21,7 +21,7 @@
 
 import React, { useRef, useEffect, useState } from 'react';
 import { MapPinIcon } from '@heroicons/react/24/outline';
-import { useGoogleMapsLoader, RIO_CUARTO_BOUNDS, isInRioCuartoBounds, EMPRESA_COORDENADAS } from './GoogleMapsProvider';
+import { GOOGLE_MAPS_JS_DISABLED, useGoogleMapsLoader, RIO_CUARTO_BOUNDS, isInRioCuartoBounds, EMPRESA_COORDENADAS } from './GoogleMapsProvider';
 import {
   obtenerMiUbicacion,
   MiUbicacionError,
@@ -136,7 +136,7 @@ const AddressAutocomplete: React.FC<AddressAutocompleteProps> = ({
   }, [value]);
 
   useEffect(() => {
-    if (!isLoaded || !inputRef.current || autocompleteRef.current) return;
+    if (GOOGLE_MAPS_JS_DISABLED || !isLoaded || !inputRef.current || autocompleteRef.current) return;
 
     sessionTokenRef.current = new google.maps.places.AutocompleteSessionToken();
 
@@ -310,7 +310,7 @@ const AddressAutocomplete: React.FC<AddressAutocompleteProps> = ({
           className="px-3 py-2 w-full rounded-lg border border-gray-300 focus:outline-none focus:ring-2 focus:ring-teal-400"
         />
         <p className="mt-1 text-xs text-gray-500">
-          Google Maps no disponible. Ingrese la dirección manualmente.
+          Las sugerencias de Google están pausadas. Escribí la dirección a mano.
         </p>
         {botonMiUbicacion}
         {mensajesError}

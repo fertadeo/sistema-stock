@@ -78,6 +78,26 @@ if (fs.existsSync(providerPath)) {
   }
 }
 
+const estoyAcaConfig = path.join(__dirname, '..', 'lib', 'geolocation', 'config.ts');
+if (fs.existsSync(estoyAcaConfig)) {
+  const config = fs.readFileSync(estoyAcaConfig, 'utf8');
+  if (!/ESTOY_ACA_DESHABILITADO\s*=\s*true/.test(config)) {
+    offenders.push(
+      `${estoyAcaConfig}: ESTOY_ACA_DESHABILITADO debe ser true`
+    );
+  }
+}
+
+const autocompletePath = path.join(__dirname, '..', 'components', 'AddressAutocomplete.tsx');
+if (fs.existsSync(autocompletePath)) {
+  const autocomplete = fs.readFileSync(autocompletePath, 'utf8');
+  if (!/GOOGLE_MAPS_JS_DISABLED\s*\|\|\s*!isLoaded/.test(autocomplete)) {
+    offenders.push(
+      `${autocompletePath}: el autocompletado de Places debe quedar detrás de GOOGLE_MAPS_JS_DISABLED`
+    );
+  }
+}
+
 if (offenders.length > 0) {
   console.error('FATAL: riesgo de facturación Google Maps en frontend:\n');
   for (const o of offenders) console.error(' -', o);

@@ -1195,7 +1195,7 @@ const MapComponent: React.FC<MapComponentProps> = ({
 
               {editandoUbicacion && (
                 <p className="map-info-window-hint">
-                  Escribí la dirección y elegí una sugerencia de Google para mover el pin a la ubicación real. También podés arrastrar el marcador.
+                  Escribí la dirección a mano. Las sugerencias de Google están pausadas.
                 </p>
               )}
 

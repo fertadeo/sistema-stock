@@ -48,6 +48,7 @@ import { useRepartidorGeolocation } from '@/lib/hooks/useRepartidorGeolocation';
 import { esProductoVentaPublico, normalizarTipoProducto } from '@/types/productos';
 import { useEstoyAca, ClienteConDistancia } from '@/lib/hooks/useEstoyAca';
 import { RADIO_BUSQUEDA_CERCANOS_METROS } from '@/lib/geolocation/distancia';
+import { ESTOY_ACA_DESHABILITADO } from '@/lib/geolocation/config';
 
 interface EnvasePrestadoCliente {
   producto_id: number;
@@ -354,6 +355,7 @@ export default function RepartidorRapido() {
   };
 
   const manejarEstoyAca = async () => {
+    if (ESTOY_ACA_DESHABILITADO) return;
     limpiarErrorEstoyAca();
     setViendoCercanos(true);
     setClientesCercanos([]);
@@ -1288,27 +1290,34 @@ export default function RepartidorRapido() {
             <MagnifyingGlassIcon className="absolute left-3 top-3.5 w-5 h-5 text-gray-400" />
           </div>
 
-          {/* Botón "Estoy acá" */}
+          {/* Botón "Estoy acá" pausado: no pide GPS ni busca clientes cercanos. */}
           <button
             type="button"
             onClick={manejarEstoyAca}
-            disabled={estadoEstoyAca.buscando}
+            disabled={ESTOY_ACA_DESHABILITADO || estadoEstoyAca.buscando}
             className={`mt-3 flex justify-center items-center w-full px-4 py-2.5 space-x-2 font-semibold rounded-lg border transition-colors ${
               viendoCercanos
                 ? 'text-teal-700 bg-teal-50 border-teal-300 hover:bg-teal-100'
                 : 'text-teal-600 bg-teal-50 border-teal-200 hover:bg-teal-100'
-            } disabled:opacity-50 disabled:cursor-not-allowed`}
-            title="Buscar clientes cerca de tu ubicación actual"
+            } disabled:opacity-60 disabled:cursor-not-allowed`}
+            title="Estoy acá está pausado"
           >
             <MapPinIconSolid className={`w-5 h-5 ${estadoEstoyAca.buscando ? 'animate-pulse' : ''}`} />
             <span>
-              {estadoEstoyAca.buscando
-                ? 'Obteniendo ubicación...'
-                : viendoCercanos
-                  ? 'Actualizar ubicación'
-                  : 'Estoy acá'}
+              {ESTOY_ACA_DESHABILITADO
+                ? 'Estoy acá (pausado)'
+                : estadoEstoyAca.buscando
+                  ? 'Obteniendo ubicación...'
+                  : viendoCercanos
+                    ? 'Actualizar ubicación'
+                    : 'Estoy acá'}
             </span>
           </button>
+          {ESTOY_ACA_DESHABILITADO && (
+            <p className="mt-1 text-xs text-gray-500">
+              Pausado temporalmente. No consulta tu ubicación ni lista clientes cercanos.
+            </p>
+          )}
 
           {/* Error de permisos de geolocalización */}
           {estadoEstoyAca.errorPermiso && estadoEstoyAca.errorMensaje && (
@@ -2054,7 +2063,7 @@ function ModalCliente({
             )}
             {clienteForm.direccion.trim() && !clienteForm.latitud && (
               <p className="mt-1 text-xs text-gray-500">
-                Elegí una sugerencia, usá &quot;Mi ubicación&quot; o se geocodificará al guardar.
+                Las sugerencias de Google están pausadas. La dirección se guarda como texto.
               </p>
             )}
           </div>

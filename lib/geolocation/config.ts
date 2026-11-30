@@ -21,6 +21,12 @@
  * NOTA: Considerar la precisión del GPS (±20-50m en móvil). Un radio muy pequeño
  * puede excluir clientes que realmente están cerca por error de GPS.
  */
+/**
+ * Pausa temporal (nov 2026). "Estoy acá" no pide el GPS ni lista clientes cercanos.
+ * Volver a false solo con pedido explícito.
+ */
+export const ESTOY_ACA_DESHABILITADO = true;
+
 export const RADIO_BUSQUEDA_CERCANOS_METROS = 200;
 
 /**

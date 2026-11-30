@@ -2,7 +2,7 @@
 
 import { useState, useCallback } from 'react';
 import { calcularDistanciaMetros, RADIO_BUSQUEDA_CERCANOS_METROS, formatearDistancia } from '@/lib/geolocation/distancia';
-import { GEOLOCATION_OPTIONS } from '@/lib/geolocation/config';
+import { ESTOY_ACA_DESHABILITADO, GEOLOCATION_OPTIONS } from '@/lib/geolocation/config';
 import { tieneCoordenadasValidas } from '@/lib/map/clienteCoords';
 
 export interface ClienteConDistancia<T> {
@@ -117,6 +117,16 @@ export function useEstoyAca<T extends { latitud?: number | null; longitud?: numb
       todosClientes: TCliente[],
       radioMetros?: number
     ): Promise<ClienteConDistancia<TCliente>[]> => {
+      if (ESTOY_ACA_DESHABILITADO) {
+        setEstado({
+          buscando: false,
+          errorPermiso: false,
+          errorMensaje: 'Estoy acá está pausado. No se consulta la ubicación.',
+          ubicacionActual: null,
+        });
+        return [];
+      }
+
       setEstado({
         buscando: true,
         errorPermiso: false,
