@@ -78,12 +78,88 @@ if (fs.existsSync(providerPath)) {
   }
 }
 
-const estoyAcaConfig = path.join(__dirname, '..', 'lib', 'geolocation', 'config.ts');
-if (fs.existsSync(estoyAcaConfig)) {
-  const config = fs.readFileSync(estoyAcaConfig, 'utf8');
-  if (!/ESTOY_ACA_DESHABILITADO\s*=\s*true/.test(config)) {
+// "Estoy acá" es GPS del dispositivo + Haversine local. No usa Google Maps
+// y no tiene que quedar apagado por el incidente de facturación.
+const estoyAcaGoogleNeedles = [
+  'maps.googleapis.com',
+  'maps.google.com',
+  'useJsApiLoader',
+  'google.maps',
+  '@react-google-maps/api',
+];
+const estoyAcaImplFiles = [
+  path.join(__dirname, '..', 'lib', 'hooks', 'useEstoyAca.ts'),
+  path.join(__dirname, '..', 'lib', 'geolocation', 'distancia.ts'),
+  path.join(__dirname, '..', 'lib', 'geolocation', 'config.ts'),
+];
+for (const file of estoyAcaImplFiles) {
+  if (!fs.existsSync(file)) {
+    offenders.push(`${file}: falta un archivo de la ruta Estoy acá`);
+    continue;
+  }
+  const text = fs.readFileSync(file, 'utf8');
+  if (/ESTOY_ACA_DESHABILITADO\s*=\s*true/.test(text)) {
+    offenders.push(`${file}: Estoy acá no debe quedar pausado`);
+  }
+  for (const needle of estoyAcaGoogleNeedles) {
+    if (text.includes(needle)) {
+      offenders.push(`${file}: la ruta de Estoy acá no debe referenciar ${needle}`);
+    }
+  }
+}
+
+const repartidorRapidoPath = path.join(__dirname, '..', 'components', 'RepartidorRapido.tsx');
+if (fs.existsSync(repartidorRapidoPath)) {
+  const repartidor = fs.readFileSync(repartidorRapidoPath, 'utf8');
+  if (
+    /ESTOY_ACA_DESHABILITADO/.test(repartidor) ||
+    /Estoy acá \(pausado\)/.test(repartidor) ||
+    /Pausado temporalmente\. No consulta tu ubicación/.test(repartidor)
+  ) {
+    offenders.push(`${repartidorRapidoPath}: el botón Estoy acá no debe quedar pausado`);
+  }
+  const handler = repartidor.match(
+    /const manejarEstoyAca = async \(\) => \{[\s\S]*?\n  \};/
+  );
+  if (!handler) {
+    offenders.push(`${repartidorRapidoPath}: no se encontró manejarEstoyAca`);
+  } else if (
+    estoyAcaGoogleNeedles.some((needle) => handler[0].includes(needle)) ||
+    /\bfetch\s*\(/.test(handler[0]) ||
+    /geocodificarDireccion\s*\(/.test(handler[0])
+  ) {
     offenders.push(
-      `${estoyAcaConfig}: ESTOY_ACA_DESHABILITADO debe ser true`
+      `${repartidorRapidoPath}: manejarEstoyAca no debe llamar a Google ni a geocoding`
+    );
+  }
+}
+
+const estoyAcaHook = path.join(__dirname, '..', 'lib', 'hooks', 'useEstoyAca.ts');
+if (fs.existsSync(estoyAcaHook)) {
+  const hook = fs.readFileSync(estoyAcaHook, 'utf8');
+  if (/\bfetch\s*\(/.test(hook)) {
+    offenders.push(
+      `${estoyAcaHook}: useEstoyAca no debe hacer fetch; la ubicación sale de navigator.geolocation`
+    );
+  }
+  if (!/navigator\.geolocation\.getCurrentPosition\s*\(/.test(hook)) {
+    offenders.push(
+      `${estoyAcaHook}: Estoy acá debe pedir la ubicación con navigator.geolocation.getCurrentPosition`
+    );
+  }
+  if (!/calcularDistanciaMetros\s*\(/.test(hook)) {
+    offenders.push(
+      `${estoyAcaHook}: Estoy acá debe filtrar clientes con calcularDistanciaMetros (Haversine local)`
+    );
+  }
+}
+
+const distanciaPath = path.join(__dirname, '..', 'lib', 'geolocation', 'distancia.ts');
+if (fs.existsSync(distanciaPath)) {
+  const distancia = fs.readFileSync(distanciaPath, 'utf8');
+  if (/\bfetch\s*\(/.test(distancia) || !/Math\.atan2/.test(distancia)) {
+    offenders.push(
+      `${distanciaPath}: la distancia debe seguir siendo Haversine local, sin fetch`
     );
   }
 }
@@ -105,4 +181,5 @@ if (offenders.length > 0) {
 }
 
 console.log('OK: frontend sin URLs/loader activos de Google Maps');
+console.log('OK: Estoy acá usa GPS del dispositivo y Haversine local');
 process.exit(0);
