@@ -115,6 +115,34 @@ export interface DatosResumenWhatsApp {
 
 const NOMBRE_COMERCIO = 'Sodería Don Javier';
 
+/**
+ * Datos de cobro por transferencia. Única fuente para los resúmenes de cuenta
+ * que el repartidor rápido le envía al cliente.
+ */
+export const DATOS_PAGO_TRANSFERENCIA = {
+  alias: 'sodadonjavier.mp',
+  titular: 'Gustavo Aníbal Careaga',
+  medio: 'Mercado Pago',
+} as const;
+
+/**
+ * Bloque final del resumen. El texto va en claro (acentos y saltos de línea);
+ * `abrirWhatsAppConMensaje` lo codifica con encodeURIComponent.
+ */
+export function textoPagoTransferencia(): string {
+  const { alias, titular, medio } = DATOS_PAGO_TRANSFERENCIA;
+  return [
+    '*Para pagar por transferencia*',
+    `Alias: ${alias}`,
+    `Titular: ${titular}`,
+    medio,
+  ].join('\n');
+}
+
+function conPagoTransferencia(mensaje: string): string {
+  return `${mensaje}\n\n${textoPagoTransferencia()}`;
+}
+
 function formatearMonto(valor: number): string {
   return `$${Math.round(valor).toLocaleString('es-AR')}`;
 }
@@ -250,7 +278,7 @@ export function construirMensajeResumenCliente(datos: DatosResumenWhatsApp): str
   lineas.push('');
   lineas.push('Gracias por confiar en nosotros.');
 
-  return lineas.join('\n');
+  return conPagoTransferencia(lineas.join('\n'));
 }
 
 /** Reporte configurable: simple (abreviado) o completo con opciones. */
@@ -272,7 +300,7 @@ export function construirMensajeReporteCliente(
       '',
       'Gracias.',
     ];
-    return lineas.join('\n');
+    return conPagoTransferencia(lineas.join('\n'));
   }
 
   const lineas: string[] = [
@@ -339,7 +367,7 @@ export function construirMensajeReporteCliente(
   lineas.push('Cualquier consulta, estamos a disposición.');
   lineas.push('Gracias por confiar en nosotros.');
 
-  return lineas.join('\n');
+  return conPagoTransferencia(lineas.join('\n'));
 }
 
 /** Informe de un movimiento puntual (histórico). */
@@ -374,7 +402,7 @@ export function construirMensajeMovimientoIndividual(
   lineas.push('');
   lineas.push('Gracias por confiar en nosotros.');
 
-  return lineas.join('\n');
+  return conPagoTransferencia(lineas.join('\n'));
 }
 
 /** Aviso de visita sin encontrar al cliente en el domicilio. */
