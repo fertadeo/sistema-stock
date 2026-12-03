@@ -186,6 +186,37 @@ function lineasSaldoEnvases(envases: ResumenEnvases | null): string {
     .join('\n');
 }
 
+function asegurarSeparacion(lineas: string[]) {
+  if (lineas.length > 0 && lineas[lineas.length - 1] !== '') {
+    lineas.push('');
+  }
+}
+
+/** Suma de las líneas del detalle más el monto fijo, si hay alguno. */
+function totalDelDetalle(datos: DatosResumenWhatsApp): number | null {
+  const productos = datos.productosVenta || [];
+  const sumaProductos = productos.reduce(
+    (total, item) => total + item.precio_unitario * item.cantidad,
+    0
+  );
+  const montoFijo = datos.montoFiadoFijo != null && datos.montoFiadoFijo > 0 ? datos.montoFiadoFijo : 0;
+  if (productos.length === 0 && montoFijo === 0) return null;
+  return sumaProductos + montoFijo;
+}
+
+/**
+ * El detalle, el total y el saldo muestran el mismo importe.
+ * En ese caso el total y el estado de cuenta repiten el detalle.
+ */
+function detalleAlcanza(datos: DatosResumenWhatsApp, saldo: number): boolean {
+  if (datos.operacion !== 'venta' && datos.operacion !== 'fiado') return false;
+  if (datos.montoTotal == null) return false;
+  const detalle = totalDelDetalle(datos);
+  if (detalle == null) return false;
+  const total = Math.round(datos.montoTotal);
+  return Math.round(detalle) === total && total === Math.round(saldo);
+}
+
 function tituloOperacion(datos: DatosResumenWhatsApp): string {
   switch (datos.operacion) {
     case 'venta':
@@ -208,6 +239,9 @@ export function construirMensajeResumenCliente(datos: DatosResumenWhatsApp): str
     datos.saldoActual ??
     datos.cuenta?.saldo_actual ??
     0;
+  const ocultarTotalYSaldo = detalleAlcanza(datos, saldo);
+  // Los envases de una venta, un fiado o un cobro salen en su propio mensaje.
+  const mostrarEnvases = datos.operacion === 'envase';
   const lineas: string[] = [
     `Hola ${datos.clienteNombre}!`,
     '',
@@ -227,23 +261,32 @@ export function construirMensajeResumenCliente(datos: DatosResumenWhatsApp): str
     if (productos.length > 0) {
       lineas.push('*Detalle*');
       lineas.push(lineasProductosVenta(productos, datos.productosCatalogo || []));
-      lineas.push('');
     }
+    const importes: string[] = [];
     if (datos.montoFiadoFijo != null && datos.montoFiadoFijo > 0) {
-      lineas.push(`Monto fijo: ${formatearMonto(datos.montoFiadoFijo)}`);
+      importes.push(`Monto fijo: ${formatearMonto(datos.montoFiadoFijo)}`);
     }
-    if (datos.montoTotal != null) {
-      lineas.push(`Total: ${formatearMonto(datos.montoTotal)}`);
+    if (!ocultarTotalYSaldo && datos.montoTotal != null) {
+      importes.push(`Total: ${formatearMonto(datos.montoTotal)}`);
     }
     if (datos.operacion === 'venta') {
       if (datos.formaPago === 'parcial' && datos.montoPagado != null) {
-        lineas.push(`Pagado: ${formatearMonto(datos.montoPagado)} (${etiquetaMedioPago(datos.medioPago)})`);
-        lineas.push(`Queda a cuenta: ${formatearMonto(datos.montoTotal! - datos.montoPagado)}`);
+        importes.push(
+          `Pagado: ${formatearMonto(datos.montoPagado)} (${etiquetaMedioPago(datos.medioPago)})`
+        );
+        importes.push(`Queda a cuenta: ${formatearMonto(datos.montoTotal! - datos.montoPagado)}`);
       } else if (datos.montoPagado != null && datos.montoPagado > 0) {
-        lineas.push(`Pagado: ${formatearMonto(datos.montoPagado)} (${etiquetaMedioPago(datos.medioPago)})`);
+        importes.push(
+          `Pagado: ${formatearMonto(datos.montoPagado)} (${etiquetaMedioPago(datos.medioPago)})`
+        );
       }
     }
-    lineas.push('');
+    if (importes.length > 0) {
+      if (productos.length > 0) lineas.push('');
+      for (const importe of importes) {
+        lineas.push(importe);
+      }
+    }
   }
 
   if (datos.operacion === 'cobro' && datos.montoCobro != null) {
@@ -251,7 +294,6 @@ export function construirMensajeResumenCliente(datos: DatosResumenWhatsApp): str
     if (datos.medioPago) {
       lineas.push(`Medio: ${etiquetaMedioPago(datos.medioPago)}`);
     }
-    lineas.push('');
   }
 
   if (datos.operacion === 'envase' && datos.itemsEnvase?.length) {
@@ -261,21 +303,26 @@ export function construirMensajeResumenCliente(datos: DatosResumenWhatsApp): str
         item.producto_nombre || nombreProducto(item.producto_id, datos.productosCatalogo || []);
       lineas.push(`• ${nombre}: ${item.cantidad} u.`);
     }
-    lineas.push('');
   }
 
-  lineas.push('*Estado de cuenta*');
-  lineas.push(`Saldo actual: ${formatearMonto(saldo)}`);
-  lineas.push('');
-  lineas.push('*Envases prestados*');
-  lineas.push(lineasSaldoEnvases(datos.envases));
+  if (!ocultarTotalYSaldo) {
+    asegurarSeparacion(lineas);
+    lineas.push('*Estado de cuenta*');
+    lineas.push(`Saldo actual: ${formatearMonto(saldo)}`);
+  }
+
+  if (mostrarEnvases) {
+    asegurarSeparacion(lineas);
+    lineas.push('*Envases prestados*');
+    lineas.push(lineasSaldoEnvases(datos.envases));
+  }
 
   if (datos.observaciones?.trim()) {
-    lineas.push('');
+    asegurarSeparacion(lineas);
     lineas.push(`Obs: ${datos.observaciones.trim()}`);
   }
 
-  lineas.push('');
+  asegurarSeparacion(lineas);
   lineas.push('Gracias por confiar en nosotros.');
 
   return conPagoTransferencia(lineas.join('\n'));
