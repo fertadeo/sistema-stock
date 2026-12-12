@@ -4,6 +4,13 @@ import ModalDetalleVentas from './modalDetalleVentas';
 import { VentaCerrada } from '@/types/ventas';
 import { authFetch } from '@/lib/api/fetchWithAuth';
 import Notification from '@/components/notification';
+import {
+  esAnulada as ventaAnulada,
+  estaEnPeriodo,
+  mensajeVentasOlvidadas,
+  ventaVisibleEnTabla,
+  ventasPendientesFueraDeSeleccion
+} from '@/lib/ventas/cierreVentasPendientes';
 
 interface TableVentasCerradasProps {
   repartidorId: string;
@@ -56,7 +63,7 @@ const TableVentasCerradas: React.FC<TableVentasCerradasProps> = ({
     type: 'success' as 'success' | 'error'
   });
 
-  const esAnulada = (venta: VentaCerrada) => Boolean(venta.deleted_at);
+  const esAnulada = (venta: VentaCerrada) => ventaAnulada(venta);
 
   const esSeleccionable = (venta: VentaCerrada) => {
     if (esAnulada(venta)) return false;
@@ -99,44 +106,36 @@ const TableVentasCerradas: React.FC<TableVentasCerradasProps> = ({
 
   useEffect(() => {
     const filtradas = ventasCerradas
-      .filter(venta => {
-        const fechaVenta = venta.fecha_carga ? new Date(venta.fecha_carga) : new Date(venta.fecha_cierre);
-        // Ajustar las fechas de inicio y fin para incluir el día completo
-        const fechaInicio = filtros.fechaInicio ? new Date(filtros.fechaInicio) : null;
-        const fechaFin = filtros.fechaFin ? new Date(filtros.fechaFin) : null;
-        
-        if (fechaFin) {
-          fechaFin.setHours(23, 59, 59, 999); // Establecer al final del día
-        }
-        if (fechaInicio) {
-          fechaInicio.setHours(0, 0, 0, 0); // Establecer al inicio del día
-        }
-
-        const cumpleFechaInicio = !fechaInicio || fechaVenta >= fechaInicio;
-        const cumpleFechaFin = !fechaFin || fechaVenta <= fechaFin;
-        const cumpleEstadoBalance = 
-          filtros.estadoBalance === 'todos' ||
-          (filtros.estadoBalance === 'alDia' && parseNumber(venta.balance_fiado) >= 0) ||
-          (filtros.estadoBalance === 'conDeuda' && parseNumber(venta.balance_fiado) < 0);
-
-        return cumpleFechaInicio && cumpleFechaFin && cumpleEstadoBalance;
-      })
+      .filter(venta => ventaVisibleEnTabla(venta, filtros))
       .sort((a, b) => {
+        // Primero las que están fuera del período (pendientes o sin grupo),
+        // para que no queden escondidas debajo de los cierres del mes.
+        const fueraA = !estaEnPeriodo(a, filtros.fechaInicio, filtros.fechaFin);
+        const fueraB = !estaEnPeriodo(b, filtros.fechaInicio, filtros.fechaFin);
+        if (fueraA !== fueraB) return fueraA ? -1 : 1;
+
         // Anuladas al final del listado
         if (esAnulada(a) !== esAnulada(b)) {
           return esAnulada(a) ? 1 : -1;
         }
-        if (a.grupo_cierre === b.grupo_cierre) {
+        const grupoA = a.grupo_cierre || '';
+        const grupoB = b.grupo_cierre || '';
+        // Mismo grupo (o ambas sin grupo) se ordenan por fecha de cierre
+        if (grupoA === grupoB) {
           return new Date(a.fecha_cierre).getTime() - new Date(b.fecha_cierre).getTime();
         }
-        if (!a.grupo_cierre) return 1;
-        if (!b.grupo_cierre) return -1;
-        return a.grupo_cierre.localeCompare(b.grupo_cierre);
+        // Sin grupo después de los grupos, para no romper el bloque verde
+        if (!grupoA) return 1;
+        if (!grupoB) return -1;
+        return grupoA.localeCompare(grupoB);
       });
 
     setVentasFiltradas(filtradas);
 
-    const ventasParaTotales = filtradas.filter(venta => !esAnulada(venta));
+    // Los totales siguen el período filtrado. Las filas forzadas (fuera de fecha) se ven en la tabla pero no inflan el mes.
+    const ventasParaTotales = filtradas.filter(
+      venta => !esAnulada(venta) && estaEnPeriodo(venta, filtros.fechaInicio, filtros.fechaFin)
+    );
 
     setTotales({
       ventasTotal: ventasParaTotales.reduce((sum, venta) => sum + parseNumber(venta.total_venta), 0),
@@ -410,6 +409,14 @@ const TableVentasCerradas: React.FC<TableVentasCerradasProps> = ({
     return classes.join(' ');
   };
 
+  const ventasFueraDePeriodo = ventasFiltradas.filter(
+    (venta) => !estaEnPeriodo(venta, filtros.fechaInicio, filtros.fechaFin)
+  );
+  const ventasOlvidadas = ventasPendientesFueraDeSeleccion(ventasCerradas, selectedKeys);
+  const avisoVentasOlvidadas = ventasOlvidadas.length > 0
+    ? mensajeVentasOlvidadas(ventasOlvidadas, filtros)
+    : null;
+
   const handleRowClick = (venta: VentaCerrada) => {
     if (esAnulada(venta)) return;
     if (venta.grupo_cierre && venta.estado === 'Finalizado') {
@@ -482,6 +489,13 @@ const TableVentasCerradas: React.FC<TableVentasCerradasProps> = ({
       </CardHeader>
 
       <CardBody>
+        {ventasFueraDePeriodo.length > 0 && (
+          <div className="px-3 py-2 mb-3 text-sm text-amber-900 bg-amber-50 rounded-lg border border-amber-200">
+            {ventasFueraDePeriodo.length === 1
+              ? 'Hay 1 venta pendiente o sin grupo fuera del período seleccionado. Queda arriba en la tabla, marcada como «Fuera del período». Los totales de arriba siguen siendo solo del período filtrado.'
+              : `Hay ${ventasFueraDePeriodo.length} ventas pendientes o sin grupo fuera del período seleccionado. Quedan arriba en la tabla, marcadas como «Fuera del período». Los totales de arriba siguen siendo solo del período filtrado.`}
+          </div>
+        )}
         <div className="table-scroll">
           {ventasFiltradas.length === 0 ? (
             <div className="min-h-[200px] flex items-center justify-center">
@@ -528,10 +542,11 @@ const TableVentasCerradas: React.FC<TableVentasCerradasProps> = ({
               >
                 {(venta) => {
                   const index = ventasFiltradas.indexOf(venta);
+                  const fueraDePeriodo = !estaEnPeriodo(venta, filtros.fechaInicio, filtros.fechaFin);
                   return (
                     <TableRow 
                       key={venta.id.toString()}
-                      className={getVentaGroupStyle(venta, index, ventasFiltradas)}
+                      className={`${getVentaGroupStyle(venta, index, ventasFiltradas)} ${fueraDePeriodo ? 'bg-amber-50' : ''}`}
                       onClick={() => handleRowClick(venta)}
                     >
                       <TableCell>
@@ -542,6 +557,11 @@ const TableVentasCerradas: React.FC<TableVentasCerradasProps> = ({
                               <span className="w-2 h-2 bg-green-500 rounded-full"></span>
                               Grupo {new Date(venta.grupo_cierre).toLocaleDateString()}
                             </div>
+                          )}
+                          {fueraDePeriodo && (
+                            <span className="w-fit px-1.5 py-0.5 text-[10px] font-medium text-amber-800 bg-amber-100 rounded-full">
+                              Fuera del período
+                            </span>
                           )}
                         </div>
                       </TableCell>
@@ -679,6 +699,7 @@ const TableVentasCerradas: React.FC<TableVentasCerradasProps> = ({
         onVentasActualizadas={onVentasActualizadas}
         onDesagrupar={handleDesagrupar}
         isDesagrupando={isDesagrupando}
+        avisoVentasOlvidadas={avisoVentasOlvidadas}
       />
 
       <Modal

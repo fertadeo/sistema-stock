@@ -4,6 +4,7 @@ import { VentaCerrada } from '@/types/ventas';
 import jsPDF from 'jspdf';
 import html2canvas from 'html2canvas';
 import { authFetch } from '@/lib/api/fetchWithAuth';
+import { AvisoVentasOlvidadas } from '@/lib/ventas/cierreVentasPendientes';
 
 interface ModalDetalleVentasProps {
   isOpen: boolean;
@@ -12,6 +13,8 @@ interface ModalDetalleVentasProps {
   onVentasActualizadas?: () => void;
   onDesagrupar?: () => void;
   isDesagrupando?: boolean;
+  /** Pendientes del repartidor que no están en la selección. Null si no hay ninguna. */
+  avisoVentasOlvidadas?: AvisoVentasOlvidadas | null;
 }
 
 const ModalDetalleVentas: React.FC<ModalDetalleVentasProps> = ({
@@ -20,7 +23,8 @@ const ModalDetalleVentas: React.FC<ModalDetalleVentasProps> = ({
   ventasSeleccionadas,
   onVentasActualizadas,
   onDesagrupar,
-  isDesagrupando = false
+  isDesagrupando = false,
+  avisoVentasOlvidadas = null
 }) => {
   const modalContentRef = useRef<HTMLDivElement>(null);
   // Obtener el porcentaje de comisión de la primera venta si está cerrada
@@ -35,6 +39,7 @@ const ModalDetalleVentas: React.FC<ModalDetalleVentasProps> = ({
   const [page, setPage] = useState(1);
   const rowsPerPage = 5;
   const [guardandoCorreccion, setGuardandoCorreccion] = useState(false);
+  const [confirmacionOlvido, setConfirmacionOlvido] = useState(false);
   const [borrador, setBorrador] = useState<{
     ventaId: number;
     montoEfectivo: string;
@@ -62,6 +67,7 @@ const ModalDetalleVentas: React.FC<ModalDetalleVentasProps> = ({
       setError("");
       setSuccess("");
       setBorrador(null);
+      setConfirmacionOlvido(false);
     }
   }, [isOpen]);
 
@@ -240,6 +246,14 @@ const ModalDetalleVentas: React.FC<ModalDetalleVentasProps> = ({
     } finally {
       setIsLoading(false);
     }
+  };
+
+  const solicitarCierreCaja = () => {
+    if (avisoVentasOlvidadas) {
+      setConfirmacionOlvido(true);
+      return;
+    }
+    handleCerrarCaja();
   };
 
   const handleDescargarPDF = async () => {
@@ -638,7 +652,7 @@ const ModalDetalleVentas: React.FC<ModalDetalleVentasProps> = ({
                   <Button 
                     color="success"
                     className="text-white bg-green-600"
-                    onClick={handleCerrarCaja}
+                    onClick={solicitarCierreCaja}
                     isLoading={isLoading}
                   >
                     {isLoading ? 'Procesando...' : 'Cerrar Caja'}
@@ -655,6 +669,49 @@ const ModalDetalleVentas: React.FC<ModalDetalleVentasProps> = ({
               </Button>
             </ModalFooter>
           </div>
+        </ModalContent>
+      </Modal>
+
+      <Modal
+        isOpen={confirmacionOlvido}
+        onClose={() => setConfirmacionOlvido(false)}
+        isDismissable={false}
+        hideCloseButton
+        size="lg"
+      >
+        <ModalContent>
+          <ModalHeader>Ventas pendientes de cierre</ModalHeader>
+          <ModalBody>
+            <p>{avisoVentasOlvidadas?.principal}</p>
+            {avisoVentasOlvidadas?.detalles.map((detalle) => (
+              <p key={detalle} className="text-sm text-gray-600">
+                {detalle}
+              </p>
+            ))}
+          </ModalBody>
+          <ModalFooter>
+            <Button
+              color="primary"
+              variant="flat"
+              onClick={() => {
+                setConfirmacionOlvido(false);
+                onClose();
+              }}
+            >
+              Quiero volver a revisar
+            </Button>
+            <Button
+              color="success"
+              className="text-white bg-green-600"
+              onClick={() => {
+                setConfirmacionOlvido(false);
+                handleCerrarCaja();
+              }}
+              isLoading={isLoading}
+            >
+              Estoy seguro, continuar
+            </Button>
+          </ModalFooter>
         </ModalContent>
       </Modal>
     </>
