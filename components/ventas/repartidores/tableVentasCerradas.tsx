@@ -108,7 +108,7 @@ const TableVentasCerradas: React.FC<TableVentasCerradasProps> = ({
     const filtradas = ventasCerradas
       .filter(venta => ventaVisibleEnTabla(venta, filtros))
       .sort((a, b) => {
-        // Primero las que están fuera del período (pendientes o sin grupo),
+        // Primero las pendientes que están fuera del período,
         // para que no queden escondidas debajo de los cierres del mes.
         const fueraA = !estaEnPeriodo(a, filtros.fechaInicio, filtros.fechaFin);
         const fueraB = !estaEnPeriodo(b, filtros.fechaInicio, filtros.fechaFin);
@@ -492,8 +492,8 @@ const TableVentasCerradas: React.FC<TableVentasCerradasProps> = ({
         {ventasFueraDePeriodo.length > 0 && (
           <div className="px-3 py-2 mb-3 text-sm text-amber-900 bg-amber-50 rounded-lg border border-amber-200">
             {ventasFueraDePeriodo.length === 1
-              ? 'Hay 1 venta pendiente o sin grupo fuera del período seleccionado. Queda arriba en la tabla, marcada como «Fuera del período». Los totales de arriba siguen siendo solo del período filtrado.'
-              : `Hay ${ventasFueraDePeriodo.length} ventas pendientes o sin grupo fuera del período seleccionado. Quedan arriba en la tabla, marcadas como «Fuera del período». Los totales de arriba siguen siendo solo del período filtrado.`}
+              ? 'Hay 1 venta pendiente fuera del período seleccionado. Queda arriba en la tabla, marcada como «Fuera del período». Los totales de arriba siguen siendo solo del período filtrado.'
+              : `Hay ${ventasFueraDePeriodo.length} ventas pendientes fuera del período seleccionado. Quedan arriba en la tabla, marcadas como «Fuera del período». Los totales de arriba siguen siendo solo del período filtrado.`}
           </div>
         )}
         <div className="table-scroll">
