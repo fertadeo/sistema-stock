@@ -13,20 +13,17 @@ export type AvisoVentasOlvidadas = {
 
 export const esAnulada = (venta: VentaCerrada) => Boolean(venta.deleted_at);
 
-export const tieneGrupo = (venta: VentaCerrada) =>
-  Boolean(venta.grupo_cierre && venta.grupo_cierre !== '');
-
-/** Rendición todavía abierta: se puede incluir en un cierre. */
+/** Rendición todavía abierta: se puede incluir en un cierre. Las finalizadas no entran. */
 export const esPendienteDeCierre = (venta: VentaCerrada) =>
   !esAnulada(venta) && venta.estado !== 'Finalizado';
 
 /**
- * Hay que verla aunque caiga fuera del rango de fechas:
- * sigue pendiente de rendición, o ya está finalizada pero no pertenece a un grupo.
- * Las anuladas no se fuerzan.
+ * Fuera del período solo se muestra la rendición todavía abierta.
+ * Una venta Finalizado (con grupo o suelta) no se fuerza: se ve únicamente
+ * si su fecha cae dentro del filtro.
  */
 export const debeMostrarseFueraDePeriodo = (venta: VentaCerrada) =>
-  !esAnulada(venta) && (esPendienteDeCierre(venta) || !tieneGrupo(venta));
+  esPendienteDeCierre(venta);
 
 const parseNumero = (value: string | number | null | undefined): number => {
   if (value === null || value === undefined) return 0;
@@ -74,7 +71,8 @@ export const cumpleFiltroBalance = (venta: VentaCerrada, estadoBalance: string) 
 
 /**
  * Visible si pasa el filtro de balance y, además, cae en el período
- * o es pendiente / sin grupo. Una venta nunca se duplica: es un filter, no un concat.
+ * o sigue con rendición pendiente. Una venta nunca se duplica: es un filter, no un concat.
+ * Las finalizadas, tengan grupo o no, respetan el rango de fechas.
  * El filtro de estado de rendición de la pantalla no está cableado al listado
  * (el select no recorta filas); no se usa acá para no ocultar grupos ya cerrados.
  */
@@ -115,10 +113,10 @@ const etiquetaBalance = (estadoBalance: string) => {
 };
 
 /**
- * Ventas del repartidor cargado que siguen pendientes de cierre y no están tildadas.
+ * Ventas del repartidor cargado con rendición pendiente que no están tildadas.
  * No aplica el rango de fechas: justamente esas son las que el filtro puede ocultar.
  * El balance sí se informa aparte, porque ese filtro sigue pudiendo sacarlas de la tabla.
- * Las finalizadas sueltas (sin grupo) no entran: el checkbox está deshabilitado y ya no se agrupan.
+ * Las finalizadas no entran, ni con grupo ni sueltas: ya no se agrupan en este cierre.
  */
 export const ventasPendientesFueraDeSeleccion = (
   ventas: VentaCerrada[],
