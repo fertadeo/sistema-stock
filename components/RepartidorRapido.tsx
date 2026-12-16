@@ -46,6 +46,7 @@ import AddressAutocomplete from '@/components/AddressAutocomplete';
 import { geocodificarDireccion } from '@/lib/geocode/geocodificarDireccion';
 import { useRepartidorGeolocation } from '@/lib/hooks/useRepartidorGeolocation';
 import { esProductoVentaPublico, normalizarTipoProducto } from '@/types/productos';
+import { formatearSaldoCuenta } from '@/lib/formatMonto';
 import { useEstoyAca, ClienteConDistancia } from '@/lib/hooks/useEstoyAca';
 import { RADIO_BUSQUEDA_CERCANOS_METROS } from '@/lib/geolocation/distancia';
 
@@ -1580,7 +1581,7 @@ export default function RepartidorRapido() {
               <div className="flex justify-between">
                 <span className="text-gray-600">Deuda actual:</span>
                 <span className={`font-semibold ${saldoActualCliente > 0 ? 'text-red-600' : 'text-green-600'}`}>
-                  ${saldoActualCliente.toLocaleString()}
+                  {formatearSaldoCuenta(saldoActualCliente)}
                 </span>
               </div>
               <div>
@@ -1660,13 +1661,13 @@ export default function RepartidorRapido() {
                 <div className="flex justify-between">
                   <span className="text-gray-600">Deuda vinculado:</span>
                   <span className={`font-semibold ${clienteSeleccionado.cliente_vinculado.saldo_actual > 0 ? 'text-red-600' : 'text-green-600'}`}>
-                    ${clienteSeleccionado.cliente_vinculado.saldo_actual.toLocaleString('es-AR')}
+                    {formatearSaldoCuenta(clienteSeleccionado.cliente_vinculado.saldo_actual)}
                   </span>
                 </div>
                 <div className="flex justify-between pt-2 border-t border-blue-200">
                   <span className="font-medium text-blue-900">Deuda total domicilio:</span>
                   <span className={`font-bold ${clienteSeleccionado.resumen_domicilio.saldo_total > 0 ? 'text-red-700' : 'text-green-700'}`}>
-                    ${clienteSeleccionado.resumen_domicilio.saldo_total.toLocaleString('es-AR')}
+                    {formatearSaldoCuenta(clienteSeleccionado.resumen_domicilio.saldo_total)}
                   </span>
                 </div>
               </div>
@@ -2368,7 +2369,7 @@ function ModalVenta({
                         saldoProyectado > 0 ? 'text-red-600' : 'text-green-600'
                       }`}
                     >
-                      ${saldoProyectado.toLocaleString('es-AR')}
+                      {formatearSaldoCuenta(saldoProyectado)}
                     </span>
                   </div>
                 </div>
@@ -2585,7 +2586,7 @@ function ModalCobro({
             saldoActual={saldoActualCliente}
             totalEnvases={totalEnvasesCliente}
             montoCobro={montoCobro}
-            saldoProyectado={Math.max(0, saldoActualCliente - montoCobro)}
+            saldoProyectado={saldoActualCliente - montoCobro}
             onConfirmar={onProcesar}
             onCancelar={onCerrar}
             confirmarLabel="Confirmar cobro"
@@ -3036,9 +3037,23 @@ function ModalHistorial({
           </div>
           {resumen && (
             <div className="grid grid-cols-3 gap-2 text-center">
-              <div className="p-2 bg-red-50 rounded-lg border border-red-100">
-                <p className="text-xs text-red-600">Saldo</p>
-                <p className="font-semibold text-red-700">${resumen.saldo_actual.toLocaleString('es-AR')}</p>
+              <div
+                className={`p-2 rounded-lg border ${
+                  resumen.saldo_actual > 0
+                    ? 'bg-red-50 border-red-100'
+                    : 'bg-green-50 border-green-100'
+                }`}
+              >
+                <p className={`text-xs ${resumen.saldo_actual > 0 ? 'text-red-600' : 'text-green-600'}`}>
+                  Saldo
+                </p>
+                <p
+                  className={`font-semibold ${
+                    resumen.saldo_actual > 0 ? 'text-red-700' : 'text-green-700'
+                  }`}
+                >
+                  {formatearSaldoCuenta(resumen.saldo_actual)}
+                </p>
               </div>
               <div className="p-2 bg-gray-50 rounded-lg border border-gray-200">
                 <p className="text-xs text-gray-500">Débitos</p>
