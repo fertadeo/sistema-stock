@@ -3,6 +3,7 @@ import type {
   ProductoVenta,
   ResumenEnvases,
 } from '@/lib/services/repartidorRapidoService';
+import { formatearSaldoCuenta } from '@/lib/formatMonto';
 
 export type OperacionResumenWhatsApp = 'venta' | 'fiado' | 'cobro' | 'envase';
 
@@ -308,7 +309,7 @@ export function construirMensajeResumenCliente(datos: DatosResumenWhatsApp): str
   if (!ocultarTotalYSaldo) {
     asegurarSeparacion(lineas);
     lineas.push('*Estado de cuenta*');
-    lineas.push(`Saldo actual: ${formatearMonto(saldo)}`);
+    lineas.push(`Saldo actual: ${formatearSaldoCuenta(saldo)}`);
   }
 
   if (mostrarEnvases) {
@@ -342,7 +343,7 @@ export function construirMensajeReporteCliente(
       `Hola ${datos.clienteNombre}!`,
       '',
       `*${NOMBRE_COMERCIO}*`,
-      `Saldo: ${formatearMonto(saldo)}`,
+      `Saldo: ${formatearSaldoCuenta(saldo)}`,
       `Envases: ${totalEnvases} u.`,
       '',
       'Gracias.',
@@ -365,7 +366,7 @@ export function construirMensajeReporteCliente(
 
   const lineasCuenta: string[] = [];
   if (opciones.incluirSaldoActual) {
-    lineasCuenta.push(`Saldo actual: ${formatearMonto(saldo)}`);
+    lineasCuenta.push(`Saldo actual: ${formatearSaldoCuenta(saldo)}`);
   }
   if (opciones.incluirTotalDebitos && datos.cuenta) {
     lineasCuenta.push(`Total débitos: ${formatearMonto(datos.cuenta.total_debitos)}`);
@@ -443,7 +444,7 @@ export function construirMensajeMovimientoIndividual(
 
   if (saldoActual != null) {
     lineas.push('');
-    lineas.push(`Saldo actual de su cuenta: ${formatearMonto(saldoActual)}`);
+    lineas.push(`Saldo actual de su cuenta: ${formatearSaldoCuenta(saldoActual)}`);
   }
 
   lineas.push('');

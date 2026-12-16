@@ -2,6 +2,7 @@
 
 import React from 'react';
 import { ChatBubbleLeftRightIcon, ChevronUpIcon } from '@heroicons/react/24/outline';
+import { formatearSaldoCuenta } from '@/lib/formatMonto';
 
 export type TipoPieResumen = 'venta' | 'fiado' | 'cobro' | 'envase' | 'exito';
 
@@ -58,8 +59,7 @@ export default function PieResumenOperacion({
 }: PieResumenOperacionProps) {
   const esExito = tipo === 'exito';
   const saldoFinal =
-    saldoProyectado ??
-    (tipo === 'cobro' ? Math.max(0, saldoActual - montoCobro) : saldoActual);
+    saldoProyectado ?? (tipo === 'cobro' ? saldoActual - montoCobro : saldoActual);
 
   return (
     <div
@@ -92,7 +92,7 @@ export default function PieResumenOperacion({
                   saldoActual > 0 ? 'text-red-600' : 'text-green-600'
                 }`}
               >
-                {formatearMonto(saldoActual)}
+                {formatearSaldoCuenta(saldoActual)}
               </p>
             </div>
             <div className="p-2 rounded-lg bg-gray-50 border border-gray-100">
@@ -133,7 +133,7 @@ export default function PieResumenOperacion({
                       saldoFinal > 0 ? 'text-red-600' : 'text-green-600'
                     }`}
                   >
-                    {formatearMonto(saldoFinal)}
+                    {formatearSaldoCuenta(saldoFinal)}
                   </p>
                 </div>
                 {tipo === 'venta' && montoPagado != null && montoPagado > 0 && (
@@ -169,7 +169,7 @@ export default function PieResumenOperacion({
                       saldoFinal > 0 ? 'text-red-600' : 'text-green-600'
                     }`}
                   >
-                    {formatearMonto(saldoFinal)}
+                    {formatearSaldoCuenta(saldoFinal)}
                   </p>
                 </div>
               </>
