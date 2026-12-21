@@ -15,6 +15,8 @@ export interface SessionUser {
   repartidor_nombre?: string | null;
   /** Si true, el repartidor solo ve sus clientes asignados. Default false = ve todos. */
   solo_clientes_propios?: boolean;
+  /** false = no puede iniciar sesión. Si no viene, se trata como activa. */
+  activo?: boolean;
   created_at?: string;
 }
 
