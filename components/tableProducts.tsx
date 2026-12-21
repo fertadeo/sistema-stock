@@ -52,7 +52,7 @@ const TableProducts = forwardRef((props: TableProductsProps, ref) => {
   const [currentPage, setCurrentPage] = useState(1);
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const itemsPerPage = 13;
+  const itemsPerPage = 50;
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [editingCell, setEditingCell] = useState<{ id: number; field: PriceField } | null>(null);
