@@ -12,6 +12,7 @@ import {
 import { useAuth } from '@/contexts/AuthContext';
 import { REPARTIDOR_PIN_COLORS } from '@/lib/map/markerPinIcon';
 import RepartidorColorPicker from '@/components/RepartidorColorPicker';
+import RepartidoresSection from '@/components/centro-cuentas/RepartidoresSection';
 
 const createApiUrl = (path: string) => {
   const baseUrl = process.env.NEXT_PUBLIC_API_URL?.replace(/\/+$/, '') || 'http://localhost:8080';
@@ -36,6 +37,23 @@ const roleBadgeClass: Record<UserRole, string> = {
   [USER_ROLES.ADMIN]: 'bg-teal-100 text-teal-800',
   [USER_ROLES.REPARTIDOR]: 'bg-amber-100 text-amber-800',
 };
+
+function esCuentaActiva(activo: unknown): boolean {
+  return activo !== false && activo !== 0 && activo !== '0' && activo !== 'false';
+}
+
+function EstadoCuenta({ activo }: { activo?: boolean }) {
+  const activa = esCuentaActiva(activo);
+  return (
+    <span
+      className={`inline-flex px-2 py-1 text-xs font-medium rounded-full ${
+        activa ? 'bg-green-100 text-green-800' : 'bg-gray-200 text-gray-700'
+      }`}
+    >
+      {activa ? 'Activa' : 'Inactiva'}
+    </span>
+  );
+}
 
 function parseRepartidoresList(payload: unknown): RepartidorOption[] {
   const list = Array.isArray(payload)
@@ -97,6 +115,7 @@ export default function CentroCuentasPage() {
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [changingPassword, setChangingPassword] = useState(false);
+  const [togglingUserId, setTogglingUserId] = useState<number | null>(null);
 
   const assignableRoles = useMemo(
     () => (currentUser?.role ? assignableRolesFor(currentUser.role) : []),
@@ -152,13 +171,22 @@ export default function CentroCuentasPage() {
       throw new Error(message);
     }
 
-    setUsers(data.data || []);
+    const lista = Array.isArray(data.data) ? data.data : [];
+    setUsers(
+      lista.map((user: SessionUser) => ({
+        ...user,
+        activo: esCuentaActiva(user.activo),
+      }))
+    );
   };
 
-  const loadData = async () => {
-    setLoading(true);
-    setError('');
-    setRepartidoresError('');
+  const loadData = async (opciones?: { silent?: boolean }) => {
+    const silent = opciones?.silent === true;
+    if (!silent) {
+      setLoading(true);
+      setError('');
+      setRepartidoresError('');
+    }
 
     await loadRepartidores();
 
@@ -168,7 +196,7 @@ export default function CentroCuentasPage() {
       setUsers([]);
       setError(err instanceof Error ? err.message : 'Error al cargar usuarios');
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
@@ -295,6 +323,101 @@ export default function CentroCuentasPage() {
     return user.role !== USER_ROLES.SUPERADMIN;
   };
 
+  const handleToggleActivo = async (cuenta: SessionUser) => {
+    const activa = esCuentaActiva(cuenta.activo);
+    if (activa && currentUser?.id === cuenta.id) {
+      setSuccess('');
+      setError('No podés desactivar tu propia cuenta.');
+      return;
+    }
+
+    const siguiente = !activa;
+    const confirmar = window.confirm(
+      siguiente
+        ? `¿Activar la cuenta de ${cuenta.email}? Va a poder iniciar sesión.`
+        : `¿Desactivar la cuenta de ${cuenta.email}? No va a poder iniciar sesión.`
+    );
+    if (!confirmar) return;
+
+    setTogglingUserId(cuenta.id);
+    setError('');
+    setSuccess('');
+
+    try {
+      const response = await authFetch(createApiUrl(`api/users/${cuenta.id}`), {
+        method: 'PUT',
+        body: JSON.stringify({ activo: siguiente }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(data.message || 'No se pudo cambiar el estado de la cuenta');
+      }
+
+      setSuccess(
+        siguiente
+          ? `Cuenta de ${cuenta.email} activada.`
+          : `Cuenta de ${cuenta.email} desactivada. Ya no puede iniciar sesión.`
+      );
+      await loadUsers();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Error al cambiar el estado de la cuenta');
+    } finally {
+      setTogglingUserId(null);
+    }
+  };
+
+  const renderAccionesUsuario = (cuenta: SessionUser, compact: boolean) => {
+    if (!canManageUser(cuenta)) {
+      return (
+        <span className="text-xs text-gray-400">
+          {compact ? 'Sin permiso para editar' : 'Sin permiso'}
+        </span>
+      );
+    }
+
+    const activa = esCuentaActiva(cuenta.activo);
+    const esPropiaActiva = activa && currentUser?.id === cuenta.id;
+    const clase = compact
+      ? 'flex-1 px-3 py-2 text-sm font-medium rounded-lg disabled:opacity-60'
+      : 'px-3 py-1.5 text-xs font-medium rounded-lg disabled:opacity-60';
+
+    return (
+      <div className={compact ? 'flex flex-col gap-2 sm:flex-row' : 'flex flex-wrap gap-2'}>
+        <button
+          type="button"
+          onClick={() => openEdit(cuenta)}
+          className={`${clase} text-teal-700 bg-teal-50 hover:bg-teal-100`}
+        >
+          Editar
+        </button>
+        <button
+          type="button"
+          onClick={() => openPasswordChange(cuenta)}
+          className={`${clase} text-gray-700 bg-gray-100 hover:bg-gray-200`}
+        >
+          Cambiar contraseña
+        </button>
+        <button
+          type="button"
+          onClick={() => void handleToggleActivo(cuenta)}
+          disabled={togglingUserId === cuenta.id || esPropiaActiva}
+          title={esPropiaActiva ? 'No podés desactivar tu propia cuenta' : undefined}
+          className={`${clase} ${
+            activa
+              ? 'text-red-700 bg-red-50 hover:bg-red-100'
+              : 'text-green-800 bg-green-50 hover:bg-green-100'
+          }`}
+        >
+          {togglingUserId === cuenta.id
+            ? 'Guardando...'
+            : activa
+              ? 'Desactivar cuenta'
+              : 'Activar cuenta'}
+        </button>
+      </div>
+    );
+  };
+
   const handleUpdate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingUser) return;
@@ -391,7 +514,8 @@ export default function CentroCuentasPage() {
         <p className="mt-2 text-sm text-gray-600">
           Creá y administrá los accesos al sistema: repartidores, administradores
           {isSuperAdmin ? ' y superadministradores' : ''}. En cada cuenta de repartidor
-          podés definir si ve todos los clientes o solo los propios.
+          podés definir si ve todos los clientes o solo los propios, activar o desactivar
+          el login, y dar de baja un repartidor pasando todos sus clientes a otro.
         </p>
       </div>
 
@@ -498,6 +622,7 @@ export default function CentroCuentasPage() {
                     {repartidores.map((repartidor) => (
                       <option key={repartidor.id} value={repartidor.id}>
                         {repartidor.nombre}
+                        {repartidor.activo === false ? ' (inactivo)' : ''}
                         {repartidor.zona_reparto ? ` (${repartidor.zona_reparto})` : ''}
                       </option>
                     ))}
@@ -588,7 +713,7 @@ export default function CentroCuentasPage() {
             <>
               <div className="space-y-3 md:hidden">
                 {users.map((user) => (
-                  <div key={user.id} className="mobile-card">
+                  <div key={user.id} className={user.activo === false ? 'mobile-card bg-gray-50' : 'mobile-card'}>
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
                         <p className="font-medium text-gray-900 truncate">{user.email}</p>
@@ -603,6 +728,10 @@ export default function CentroCuentasPage() {
                       </span>
                     </div>
                     <div className="mt-3 space-y-1 text-sm text-gray-600">
+                      <p>
+                        <span className="font-medium text-gray-700">Estado:</span>{' '}
+                        <EstadoCuenta activo={user.activo} />
+                      </p>
                       <p><span className="font-medium text-gray-700">Repartidor:</span> {repartidorNombre(user.repartidor_id)}</p>
                       {user.role === USER_ROLES.REPARTIDOR && (
                         <p>
@@ -617,27 +746,8 @@ export default function CentroCuentasPage() {
                           : '—'}
                       </p>
                     </div>
-                    <div className="mt-3 flex flex-col gap-2 sm:flex-row">
-                      {canManageUser(user) ? (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => openEdit(user)}
-                            className="flex-1 px-3 py-2 text-sm font-medium text-teal-700 bg-teal-50 rounded-lg hover:bg-teal-100"
-                          >
-                            Editar
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => openPasswordChange(user)}
-                            className="flex-1 px-3 py-2 text-sm font-medium text-gray-700 bg-gray-100 rounded-lg hover:bg-gray-200"
-                          >
-                            Cambiar contraseña
-                          </button>
-                        </>
-                      ) : (
-                        <span className="text-xs text-gray-400">Sin permiso para editar</span>
-                      )}
+                    <div className="mt-3">
+                      {renderAccionesUsuario(user, true)}
                     </div>
                   </div>
                 ))}
@@ -649,6 +759,7 @@ export default function CentroCuentasPage() {
                   <tr className="text-left text-gray-500 border-b">
                     <th className="py-3 pr-4 font-medium">Email</th>
                     <th className="py-3 pr-4 font-medium">Rol</th>
+                    <th className="py-3 pr-4 font-medium">Estado</th>
                     <th className="py-3 pr-4 font-medium">Repartidor</th>
                     <th className="py-3 pr-4 font-medium">Clientes</th>
                     <th className="py-3 pr-4 font-medium">Alta</th>
@@ -657,7 +768,7 @@ export default function CentroCuentasPage() {
                 </thead>
                 <tbody>
                   {users.map((user) => (
-                    <tr key={user.id} className="border-b border-gray-100">
+                    <tr key={user.id} className={`border-b border-gray-100 ${user.activo === false ? 'bg-gray-50' : ''}`}>
                       <td className="py-3 pr-4">
                         <p className="font-medium text-gray-900">{user.email}</p>
                         {currentUser?.id === user.id && (
@@ -670,6 +781,9 @@ export default function CentroCuentasPage() {
                         >
                           {user.role_label}
                         </span>
+                      </td>
+                      <td className="py-3 pr-4">
+                        <EstadoCuenta activo={user.activo} />
                       </td>
                       <td className="py-3 pr-4 text-gray-700">
                         {repartidorNombre(user.repartidor_id)}
@@ -695,26 +809,7 @@ export default function CentroCuentasPage() {
                           : '—'}
                       </td>
                       <td className="py-3">
-                        {canManageUser(user) ? (
-                          <div className="flex flex-wrap gap-2">
-                            <button
-                              type="button"
-                              onClick={() => openEdit(user)}
-                              className="px-3 py-1.5 text-xs font-medium text-teal-700 bg-teal-50 rounded-lg hover:bg-teal-100"
-                            >
-                              Editar
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => openPasswordChange(user)}
-                              className="px-3 py-1.5 text-xs font-medium text-gray-700 bg-gray-100 rounded-lg hover:bg-gray-200"
-                            >
-                              Cambiar contraseña
-                            </button>
-                          </div>
-                        ) : (
-                          <span className="text-xs text-gray-400">Sin permiso</span>
-                        )}
+                        {renderAccionesUsuario(user, false)}
                       </td>
                     </tr>
                   ))}
@@ -725,6 +820,24 @@ export default function CentroCuentasPage() {
           )}
         </div>
       </div>
+
+      <RepartidoresSection
+        repartidores={repartidores}
+        users={users}
+        currentUserId={currentUser?.id}
+        onChanged={() => {
+          void loadData({ silent: true });
+        }}
+        onNotify={(message, type) => {
+          if (type === 'success') {
+            setSuccess(message);
+            setError('');
+          } else {
+            setError(message);
+            setSuccess('');
+          }
+        }}
+      />
 
       {editingUser && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40">
@@ -776,6 +889,7 @@ export default function CentroCuentasPage() {
                     {repartidores.map((repartidor) => (
                       <option key={repartidor.id} value={repartidor.id}>
                         {repartidor.nombre}
+                        {repartidor.activo === false ? ' (inactivo)' : ''}
                       </option>
                     ))}
                   </select>
